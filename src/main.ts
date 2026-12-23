@@ -115,6 +115,17 @@ declare global {
   }
 }
 
+// Offline play: the service worker caches the app's own assets. Registered
+// in production builds only, so it never interferes with dev tests.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // If the worker cannot register the game still plays (online); never
+      // let a caching failure block the game.
+    });
+  });
+}
+
 // Test builds only (vite dev, or a build with --mode test).
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
   window.__game = {

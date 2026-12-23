@@ -243,6 +243,63 @@ doesn't, the last passing tag, and what to check by hand.
 - **Screenshots.** `phase5-<scene>-portrait.png` and
   `phase5-<scene>-landscape.png` for all three scenes, checked by eye.
 
+## Phase 6 — offline, PWA and performance
+
+- **Offline via a service worker, production builds only.** `public/sw.js`
+  precaches the shell (index.html, manifest, icons) plus the hashed bundles
+  parsed out of the built index.html at install time, then goes cache-first
+  for every same-origin GET. Registration in `main.ts` is guarded by
+  `import.meta.env.PROD`, so dev tests (port 5173) never see a worker.
+- **Proving "plays offline" needs a production build with the test hook.**
+  The second Playwright webServer builds with `--mode test --outDir
+  dist-test` and previews on port 4174: `MODE === 'test'` keeps
+  `window.__game` available in a PROD build, so `offline.spec.ts` can tap a
+  real bauble with the network off, not just check that a page loads.
+  `dist-test/` is gitignored.
+- **Chromium Cache API quirk (the hard one).** `caches.match(event.request)`
+  silently misses for module-script requests (`crossorigin` + destination
+  "script") even when the entry is cached — the offline reload served the
+  cached HTML but handed the script the `/index.html` fallback, which the
+  browser rejected as `text/html`. Bisected inside the worker: the URL as a
+  string, a fresh `new Request(url)`, and requests rebuilt with any single
+  property all match; the fetch event's Request object and
+  `new Request(req)` do not. Fix: match by `req.url` string in the fetch
+  handler. Found by instrumenting sw.js with console.log and re-running the
+  offline reload under a debug script.
+- **The page must be worker-controlled before an offline reload.**
+  `clients.claim()` runs at activation — a beat after the worker goes
+  active. Reloading in between fails with `ERR_INTERNET_DISCONNECTED`
+  because nothing can answer the navigation. `offline.spec.ts` waits for
+  `reg.active` and then for `navigator.serviceWorker.controller`.
+- **Fallback is navigation-only.** Offline and not cached: only
+  `mode === 'navigate'` requests fall back to the cached index.html;
+  scripts and images fail loudly instead of being handed HTML.
+- **Icons are generated, not hand-drawn.** `scripts/make-icons.mjs` renders
+  the phase-1 sticker bauble (same art code as `bauble.ts`, re-drawn as a
+  plain-browser canvas string inside headless Chromium) into
+  192/512/maskable-512/apple-touch PNGs under `public/icons/`. Checked by
+  eye.
+- **DPR test needed its own viewport.** `test.use({ deviceScaleFactor: 3 })`
+  alone leaves the fixture at the Desktop Chrome default 1280×720, so the
+  canvas-size assertion measured 2560 px. The spec now sets
+  `viewport: { width: 390, height: 844 }` alongside the scale factor.
+- **Stress test.** `tests/unit/phase6.test.ts` runs five seeds of a 10-minute
+  simulated session (36 000 fixed steps, tap spam at 8% of steps, 70% of
+  taps on a real object) and asserts every step: min-6 grace never exceeded,
+  particles ≤ 400, every effect cap respected, objects ≤ 40, no stuck
+  object over 20 s; and that the game is still alive and poppable at the end.
+- **Party under throttle.** `perf.spec.ts` runs a full 25-bulb party with
+  4× CPU throttling (CDP `Emulation.setCPUThrottlingRate`) and records every
+  100 ms from inside the page: no effect cap and the 40-object bound are
+  crossed at any point, and no page errors occur.
+- **Adaptive rule and caches, unit-level e2e.** 200 × 25 ms frames halves
+  `fx.particleMult` to 0.5; 500 × 10 ms frames restores it to 1. Sprite and
+  background caches fill on the first draws, stop growing after, and the
+  background cache is rebuilt after `resize()`.
+- **Palm-held-down test: already covered.** The docs asked to add one "if
+  not covered" — `phase1.spec.ts` ("three fingers pop together and a held
+  palm does not block") already does it, so nothing was added.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -258,3 +315,5 @@ doesn't, the last passing tag, and what to check by hand.
   production build OK (57.1 kB JS). Tagged `phase-4-specials`.
 - Phase 5: complete. Typecheck clean, 55 unit tests, 28 e2e tests,
   production build OK (60.3 kB JS). Tagged `phase-5-scenes`.
+- Phase 6: complete. Typecheck clean, 63 unit tests, 33 e2e tests,
+  production build OK (60.4 kB JS). Tagged `phase-6-pwa-perf`.
