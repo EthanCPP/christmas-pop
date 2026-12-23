@@ -8,6 +8,7 @@ export interface ObjState {
   y: number;
   r: number;
   gone: boolean;
+  data: Record<string, number | boolean>;
 }
 
 export interface TestGame {

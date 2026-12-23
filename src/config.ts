@@ -209,6 +209,20 @@ export const CONFIG = {
     splitSpeedFrac: 0.55, // fly-apart speed, fraction of short side per second
     unpoppableSeconds: 0.22, // one swipe cannot waste the surprise
   },
+  // Snowman: rises like anything else; the first tap knocks his hat off,
+  // the second bursts him into snowballs.
+  snowman: {
+    snowballs: 6, // the burst makes this many snowballs
+    burstOffsetFrac: 0.5, // they start this × his radius from his centre
+    burstSpeedFrac: 0.45, // fly-apart speed, fraction of short side per second
+  },
+  // Penguin: rises like everything while sliding sideways on its tummy,
+  // popping what it touches. It turns around at the screen edges.
+  penguin: {
+    speedFrac: 0.42, // slide speed, fraction of short side per second
+    sprayEvery: 0.12, // seconds between sparkle sprays behind it
+    hitRadiusFrac: 1.0, // contact = (rA + rB) * this fraction
+  },
   special: {
     chance: 0.2, // fraction of spawns that are special
     maxOnScreen: 2,

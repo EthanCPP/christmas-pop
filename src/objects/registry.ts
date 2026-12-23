@@ -5,8 +5,10 @@ import { baubleDef } from './bauble';
 import { bellDef } from './bell';
 import { crackerDef } from './cracker';
 import { gingerbreadDef } from './gingerbread';
+import { penguinDef } from './penguin';
 import { presentDef } from './present';
 import { snowballDef } from './snowball';
+import { snowmanDef } from './snowman';
 import { sproutDef } from './sprout';
 import { starDef } from './star';
 
@@ -19,6 +21,8 @@ const defs: ObjectTypeDef[] = [
   crackerDef,
   gingerbreadDef,
   starDef,
+  snowmanDef,
+  penguinDef,
 ];
 
 export const REGISTRY: Record<string, ObjectTypeDef> = Object.fromEntries(

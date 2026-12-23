@@ -77,6 +77,12 @@ export interface ObjectTypeDef {
   update?(ctx: PopContext, obj: GameObject, dt: number): void;
   // Optional tap hook, called when a tap lands on this object. Return true
   // when the tap is consumed (the object is not popped). Used by the sprout:
-  // early taps boost it instead of popping it.
+  // early taps boost it instead of popping it; by the snowman: the first tap
+  // only knocks the hat off.
   onTap?(ctx: PopContext, obj: GameObject): boolean;
+  // Optional sprite-cache discriminator. The renderer caches one sprite per
+  // (type, variant, radius); return a short state string here when the
+  // drawing changes without the variant changing, so the cache does not
+  // serve the stale picture. Used by the snowman: hat on vs hat off.
+  spriteSuffix?(obj: GameObject): string;
 }

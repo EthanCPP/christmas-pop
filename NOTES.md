@@ -344,6 +344,66 @@ doesn't, the last passing tag, and what to check by hand.
   sprout keeps its 1.6 s lifetime and edge bounds, so the phase-6 stress
   test is unaffected.
 
+## Phase 8 — the snowman and the penguin
+
+One commit covers both animals, as the phase doc allows ("one commit each
+is fine; covering both in one is acceptable — note it here").
+
+- **Snowman: a special that is really two objects.** First tap sets
+  `data.hatOff` (sparkle at the hat, new `snowmanHat` event, `onTap`
+  returns true so the tap is consumed); the second tap falls through to the
+  normal pop, and `onPop` spawns `CONFIG.snowman.snowballs` (6) ordinary
+  **snowball** objects around him — repositioned `r * burstOffsetFrac` from
+  his centre with outward velocity `burstSpeedFrac * minSide`, the same
+  spawn-children pattern the gingerbread uses. The snowballs are poppable
+  like anything else; a later tap pops one. No `update`: he rises like a
+  normal object.
+- **Penguin: self-powered slide.** `update` fixes a direction from the RNG
+  at init, reassigns `vx = dir * speedFrac * minSide` **every step** (the
+  step's push-apart damping cannot eat a velocity that is rewritten each
+  step), keeps the normal rise (riseFactor 1), and turns around at the
+  screen edges instead of sliding off — the step's edge clamp holds it at
+  the margin, so "touching the margin" means the far side is next. It pops
+  whatever it touches with the sprout's contact loop
+  (`dist <= (rA + rB) * hitRadiusFrac → queuePop`) and sprays sparkles
+  behind it every `sprayEvery` seconds. `fx.puff` is hard-coded green, so
+  the spray uses `sparkleBurst` (warm white) — a green puff under a penguin
+  would read as a bug.
+- **Sprite-cache discriminator (`spriteSuffix`).** The renderer caches one
+  sprite per `(type, variant, radius)`, but the snowman's drawing changes
+  when the hat comes off without the variant changing. Rather than abuse
+  the variant field, `ObjectTypeDef` gains an optional
+  `spriteSuffix?(obj): string`; `render.ts` appends it to the cache key when
+  present. The snowman returns `'hat'` / `'noHat'`. One line in the
+  renderer, registry-driven, no main-loop edits.
+- **Weights: both are specials with `weight: 1`.** The weight field only
+  steers the common pool (phase-2 tests pin bauble/present at 2 and
+  snowball/bell at 1), so the documented common/special mix is untouched;
+  the special pool is now 6 types sharing `CONFIG.special.chance` (0.2) —
+  each special is a little rarer than in phase 4, which fits "special".
+  `pickType`'s RNG call count is unchanged (pool size does not change
+  consumption), so seeded streams stay compatible.
+- **Audio: no new synthesis.** `snowmanHat` routes to the existing `pop()`;
+  a `popped` with `objectType: 'snowman'` adds the existing `snowfall()`
+  whoosh under the shared pop — the falling-snow sound is the burst.
+- **Phase-6 stress test: the end-of-run count was a timing artefact.** With
+  the new specials shifting the seeded tap trajectory, seed 1225's run
+  ended inside a *legal* dip (5 objects for 0.02 s — the spec allows fewer
+  than 6 for up to 0.5 s, and the ten-times-a-second `belowMinFor` check
+  passed everywhere). The snapshot asserted more than the spec. It is
+  replaced, not weakened: the run now ends with two seconds of quiet steps
+  (well past the grace) and asserts the screen refills to `minVisible` —
+  the causal property the snapshot was reaching for. All five seeds pass.
+- **Tests.** `phase8.test.ts`: per viewport — snowman hat-off (event count,
+  `spriteSuffix` flips, no pop), second tap pops him into exactly 6
+  snowballs at the right offset and speed, a tap pops a snowball; penguin
+  direction fixed, slides a real distance, sprays sparkles, pops a parked
+  bauble while surviving, and turns at both edges. `animals.spec.ts`: real
+  taps on the snowman in the browser (bus counts the hat event; burst
+  verified on screen) and the penguin sliding into a parked bauble.
+  Screenshots: `phase8-snowman.png`, `phase8-snowman-hat-off.png`,
+  `phase8-snowball-burst.png`, `phase8-penguin.png`.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -363,3 +423,5 @@ doesn't, the last passing tag, and what to check by hand.
   production build OK (60.4 kB JS). Tagged `phase-6-pwa-perf`.
 - Phase 7: complete. Typecheck clean, 64 unit tests, 34 e2e tests,
   production build OK (60.8 kB JS). Tagged `phase-7-extras-sprout`.
+- Phase 8: complete. Typecheck clean, 66 unit tests, 36 e2e tests,
+  production build OK (64.3 kB JS). Tagged `phase-8-extras-animals`.

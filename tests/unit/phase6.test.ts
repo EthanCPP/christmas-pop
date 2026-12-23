@@ -104,8 +104,21 @@ function runStress(seed: number): void {
     expect(game.objects.length).toBeLessThanOrEqual(40);
   }
 
-  // The tapping actually popped things, and the screen is still full.
+  // The tapping actually popped things.
   expect(game.totalPops).toBeGreaterThan(0);
+
+  // The screen is still full: when the tapping stops, quiet steps (well past
+  // the below-min grace) must bring it back to at least minVisible. The old
+  // end-of-run instantaneous count was a timing artefact, not the invariant:
+  // the spec says "never fewer than 6 for longer than 0.5s", checked ten
+  // times a second above, and a legal dip (a few taps popping a fresh
+  // snowman burst, say) can straddle any snapshot. Seed 1225 started landing
+  // inside such a dip once the phase-8 specials shifted the tap trajectory.
+  for (let i = 0; i < Math.ceil(2 / STEP); i += 1) {
+    game.step(STEP);
+    fx.step(STEP);
+    tree.step(STEP);
+  }
   expect(game.objects.filter((o) => !o.gone).length).toBeGreaterThanOrEqual(
     CONFIG.spawn.minVisible,
   );

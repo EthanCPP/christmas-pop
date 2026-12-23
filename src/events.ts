@@ -49,6 +49,12 @@ export type SproutBoostedEvent = {
   y: number;
 };
 
+export type SnowmanHatEvent = {
+  type: 'snowmanHat';
+  x: number;
+  y: number;
+};
+
 export type GameEvent =
   | PoppedEvent
   | EmptyTapEvent
@@ -57,7 +63,8 @@ export type GameEvent =
   | PartyEndedEvent
   | SceneChangedEvent
   | SpawnedEvent
-  | SproutBoostedEvent;
+  | SproutBoostedEvent
+  | SnowmanHatEvent;
 
 export type Listener = (event: GameEvent) => void;
 

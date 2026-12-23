@@ -113,7 +113,11 @@ export class Renderer {
   }
 
   private spriteFor(obj: GameObject): HTMLCanvasElement {
-    const key = `${obj.type}:${obj.variant}:${Math.round(obj.r)}`;
+    const def = getDef(obj.type);
+    // Types whose drawing changes without the variant changing (the
+    // snowman's missing hat) add a state string to the cache key.
+    const state = def.spriteSuffix ? def.spriteSuffix(obj) : '';
+    const key = `${obj.type}:${obj.variant}:${Math.round(obj.r)}${state ? `:${state}` : ''}`;
     let sprite = this.sprites.get(key);
     if (sprite) return sprite;
     const pad = Math.ceil(obj.r * 1.45);
@@ -121,7 +125,7 @@ export class Renderer {
     c.width = pad * 2;
     c.height = pad * 2;
     const sctx = c.getContext('2d');
-    if (sctx) getDef(obj.type).draw(sctx, obj, pad);
+    if (sctx) def.draw(sctx, obj, pad);
     this.sprites.set(key, c);
     return c;
   }

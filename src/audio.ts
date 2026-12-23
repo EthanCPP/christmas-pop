@@ -32,6 +32,7 @@ export class AudioEngine {
       if (e.type === 'partyStarted') this.partyTune();
       if (e.type === 'spawned' && e.objectType === 'sprout') this.fart();
       if (e.type === 'sproutBoosted') this.fart();
+      if (e.type === 'snowmanHat') this.pop();
     });
   }
 
@@ -98,6 +99,8 @@ export class AudioEngine {
     if (e.objectType === 'snowball') this.snowfall();
     if (e.objectType === 'cracker') this.bang();
     if (e.objectType === 'gingerbread') this.giggle();
+    // The snowman burst: the falling-snow whoosh under the shared pop.
+    if (e.objectType === 'snowman') this.snowfall();
   }
 
   /** Sprout fart: a sawtooth wandering in pitch for 1.6s, fluttered by a
