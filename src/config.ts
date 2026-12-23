@@ -185,7 +185,8 @@ export const CONFIG = {
     pushStrength: 430,
   },
   // Sprout: a loose green balloon that farts around the screen for a moment,
-  // popping whatever it touches, then pops itself.
+  // popping whatever it touches, then pops itself. Tapping it gives another
+  // fart and a burst of speed, a few times at most.
   sprout: {
     seconds: 1.6, // floats for this long, then pops itself
     speedFrac: 0.28, // wander speed, fraction of the short side per second
@@ -193,6 +194,9 @@ export const CONFIG = {
     turnJitter: 1.1, // max radians turned per change
     puffEvery: 0.1, // seconds between green puffs
     hitRadiusFrac: 1.0, // contact = (rA + rB) * this fraction
+    boosts: 3, // at most this many speed boosts from taps...
+    boostMult: 1.8, // ...this much faster...
+    boostSeconds: 0.5, // ...for this long per tap
   },
   cracker: {
     radiusMult: 3.0, // pops objects within this × its radius

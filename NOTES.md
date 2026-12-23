@@ -300,6 +300,50 @@ doesn't, the last passing tag, and what to check by hand.
   not covered" — `phase1.spec.ts` ("three fingers pop together and a held
   palm does not block") already does it, so nothing was added.
 
+## Phase 7 — tapping a flying sprout boosts it
+
+- **A def-level `onTap` hook, consulted in `tapAt` only.** `ObjectTypeDef`
+  gains `onTap?(ctx, obj): boolean`; `game.ts` calls it for the tap's chosen
+  object and a `true` consumes the tap (no pop). `swipeAlong` and `hintTap`
+  deliberately do not call it — the doc says "otherwise unchanged". The hook
+  is only reached after `hadRealTouch` is set, so the first-touch-nearest
+  grant still pops the sprout like anything else.
+- **The boost lives in `obj.data`, not in the velocity.** The sprout's
+  update reassigns `vx`/`vy` from the wander angle every fixed step, so a
+  one-off velocity kick would be erased on the next step. Instead `onTap`
+  sets `d.boostT = CONFIG.sprout.boostSeconds`, and update multiplies the
+  wander speed by `boostMult` while the countdown is positive. Counters
+  are read with `?? 0` guards (not initialised in update) because a tap can
+  land before the first update runs.
+- **Third tap still boosts; the fourth pops.** The doc's test says "up to
+  three times, then it stops boosting" — after the cap the hook returns
+  false and the tap falls through to the normal pop, which also satisfies
+  the standing "every touch does something fun" rule. A tap that would be
+  ignored entirely would violate it.
+- **New `sproutBoosted` bus event → the existing fart().** Rules emit,
+  audio listens; one line in `audio.ts` routes `sproutBoosted` to
+  `fart()`, no new sound and no import violations.
+- **Unit test (`phase7.test.ts`).** Per viewport: pop baubles to unlock
+  specials, spawn a sprout, record base speed, then tap three times —
+  `data.boosts` increments, `sproutBoosted` count matches, sprout survives —
+  and after each step the speed ratio is `boostMult` (1.8); the push-apart
+  damping (0.86) applies to base and boosted alike, so it cancels and the
+  asserted ranges 1.4–2.2 / 0.8–1.2 are generous. After the boost decays,
+  ratio returns to ~1. The whole 34-step walk (~0.57 s) stays inside the
+  sprout's 1.6 s float. A fourth tap pops it: `gone` true, `boosts` still 3.
+- **E2e (`sprout-boost.spec.ts`): fresh position every tap.** The sprout
+  wanders ~100 px/s, so each tap is one `page.evaluate` that reads the
+  object's live position and dispatches pointerdown+pointerup at that exact
+  point — a tap dispatched from the spec's stale coordinates would miss.
+  The spec also counts `sproutBoosted` events on the bus to prove the
+  farts fire, and checks a fourth tap pops the sprout.
+- **The `gameEval` closure trap, again.** `(g) => ... o.id === id ...`
+  fails because `gameEval` serialises via `fn.toString()` — `id` is
+  undefined in the page. Values must ride as the `arg` parameter.
+- **Stress determinism preserved.** `onTap` consumes no RNG, and a boosted
+  sprout keeps its 1.6 s lifetime and edge bounds, so the phase-6 stress
+  test is unaffected.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -317,3 +361,5 @@ doesn't, the last passing tag, and what to check by hand.
   production build OK (60.3 kB JS). Tagged `phase-5-scenes`.
 - Phase 6: complete. Typecheck clean, 63 unit tests, 33 e2e tests,
   production build OK (60.4 kB JS). Tagged `phase-6-pwa-perf`.
+- Phase 7: complete. Typecheck clean, 64 unit tests, 34 e2e tests,
+  production build OK (60.8 kB JS). Tagged `phase-7-extras-sprout`.

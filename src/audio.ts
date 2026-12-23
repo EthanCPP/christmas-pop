@@ -31,6 +31,7 @@ export class AudioEngine {
       if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
       if (e.type === 'partyStarted') this.partyTune();
       if (e.type === 'spawned' && e.objectType === 'sprout') this.fart();
+      if (e.type === 'sproutBoosted') this.fart();
     });
   }
 

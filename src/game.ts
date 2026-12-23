@@ -404,6 +404,10 @@ export class Game {
     const firstTouch = CONFIG.touch.firstTouchPopsNearest && !this.hadRealTouch;
     if (best && (firstTouch || bestD <= tr)) {
       this.hadRealTouch = true;
+      // Some types answer a tap themselves (the sprout boosts instead of
+      // popping); a true from the hook means the tap was consumed.
+      const def = getDef(best.type);
+      if (def.onTap && def.onTap(this.makePopContext(), best)) return best;
       this.pop(best);
       return best;
     }

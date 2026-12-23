@@ -1,6 +1,8 @@
 // Sprout: a smiley green balloon that farts around the screen for a moment
 // (wandering, puffing, bouncing off the edges), pops whatever it touches and
-// then pops itself. The fart sound comes from the 'spawned' event.
+// then pops itself. The fart sound comes from the 'spawned' event. Tapping
+// it in flight gives another fart ('sproutBoosted') and a burst of speed, up
+// to CONFIG.sprout.boosts times; after that a tap pops it like anything else.
 import { CONFIG } from '../config';
 import { randRange } from '../rng';
 import type { ObjectTypeDef } from '../types';
@@ -91,7 +93,18 @@ export const sproutDef: ObjectTypeDef = {
       angle += randRange(ctx.rng, -cfg.turnJitter, cfg.turnJitter);
     }
     d.turnT = turnT;
-    const speed = cfg.speedFrac * Math.min(ctx.game.width, ctx.game.height);
+    // A tapped sprout speeds up for a moment. The velocity is reassigned
+    // from the wander angle every step, so the boost lives here as a
+    // countdown, not as a one-off velocity kick.
+    let boostT = (d.boostT as number | undefined) ?? 0;
+    if (boostT > 0) {
+      boostT = Math.max(0, boostT - dt);
+      d.boostT = boostT;
+    }
+    const speed =
+      cfg.speedFrac *
+      Math.min(ctx.game.width, ctx.game.height) *
+      (boostT > 0 ? cfg.boostMult : 1);
 
     // Green puffs behind the fart.
     let puffT = (d.puffT as number) + dt;
@@ -134,6 +147,19 @@ export const sproutDef: ObjectTypeDef = {
       const dist = Math.hypot(o.x - obj.x, o.y - obj.y);
       if (dist <= (obj.r + o.r) * cfg.hitRadiusFrac) ctx.game.queuePop(o, 0);
     }
+  },
+  // A tap in flight: another fart and a speed burst, while boosts remain.
+  // Once they are used up the tap falls through and pops the sprout.
+  onTap(ctx, obj) {
+    const d = obj.data;
+    // The tap can land before the first update runs, so the counters are
+    // read with a fallback rather than assumed to be initialised.
+    const boosts = (d.boosts as number | undefined) ?? 0;
+    if (boosts >= CONFIG.sprout.boosts) return false;
+    d.boosts = boosts + 1;
+    d.boostT = CONFIG.sprout.boostSeconds;
+    ctx.emit({ type: 'sproutBoosted', x: obj.x, y: obj.y });
+    return true;
   },
   onPop() {
     // The pop visuals and sound come from the 'popped' event; nothing extra.
