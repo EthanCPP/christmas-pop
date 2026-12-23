@@ -1,0 +1,210 @@
+// All-synthesised Web Audio. The game must work normally if audio fails,
+// so every entry point is wrapped and failures mute the engine.
+import { CONFIG } from './config';
+import type { EventBus } from './events';
+
+type WinAudio = Window & {
+  webkitAudioContext?: typeof AudioContext;
+  AudioContext?: typeof AudioContext;
+};
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private voices = 0;
+  private broken = false;
+
+  constructor(bus: EventBus) {
+    // iPhone silent switch: ask for playback audio session where supported.
+    try {
+      const nav = navigator as Navigator & {
+        audioSession?: { type: string };
+      };
+      if (nav.audioSession) nav.audioSession.type = 'playback';
+    } catch {
+      // Not supported; fine.
+    }
+    bus.on((e) => {
+      if (this.broken) return;
+      if (e.type === 'popped') this.onPopped(e);
+      if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
+    });
+  }
+
+  /** Create or resume audio. Call on pointerdown AND touchend. */
+  unlock(): void {
+    if (this.broken) return;
+    try {
+      if (!this.ctx) {
+        const W = window as WinAudio;
+        const Ctor = W.AudioContext ?? W.webkitAudioContext;
+        if (!Ctor) {
+          this.broken = true;
+          return;
+        }
+        this.ctx = new Ctor();
+        // Quiet master volume, then a limiter.
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -12;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 12;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.12;
+        this.master = this.ctx.createGain();
+        this.master.gain.value = CONFIG.audio.masterVolume;
+        this.master.connect(limiter);
+        limiter.connect(this.ctx.destination);
+        // One shared noise buffer.
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
+        this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  private canPlay(): boolean {
+    return !this.broken && this.ctx !== null && this.master !== null && this.ctx.state === 'running';
+  }
+
+  /** Register a voice against the cap; returns false if we are full. */
+  private claimVoice(endTime: number): boolean {
+    if (this.voices >= CONFIG.audio.voiceCap) return false;
+    this.voices += 1;
+    const release = () => {
+      this.voices = Math.max(0, this.voices - 1);
+    };
+    // Fallback release in case onended never fires.
+    const ctx = this.ctx;
+    if (ctx) {
+      const ms = Math.max(0, (endTime - ctx.currentTime) * 1000) + 250;
+      setTimeout(release, ms);
+    }
+    return true;
+  }
+
+  private onPopped(e: Extract<import('./events').GameEvent, { type: 'popped' }>): void {
+    this.pop();
+    this.note(e.combo);
+  }
+
+  /** Pop: sine sliding 900→170Hz over 0.09s plus a filtered noise burst. */
+  pop(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const variation = 1 + (Math.random() * 2 - 1) * CONFIG.audio.popPitchVariation;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(CONFIG.audio.popFreqStart * variation, t);
+      osc.frequency.exponentialRampToValueAtTime(CONFIG.audio.popFreqEnd * variation, t + CONFIG.audio.popSlideSeconds);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.9, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + CONFIG.audio.popSlideSeconds + 0.03);
+      osc.connect(g);
+      g.connect(this.master);
+      const end = t + CONFIG.audio.popSlideSeconds + 0.05;
+      if (this.claimVoice(end)) {
+        osc.onended = () => {};
+        osc.start(t);
+        osc.stop(end);
+      }
+
+      // 0.05s burst of filtered noise.
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1800 * variation;
+        bp.Q.value = 0.8;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.5, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + CONFIG.audio.popNoiseSeconds);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(this.master);
+        src.start(t);
+        src.stop(t + CONFIG.audio.popNoiseSeconds + 0.02);
+      }
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** One musical note: soft triangle wave, 0.3s. Combo climbs the scale. */
+  note(combo: number): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const scale = CONFIG.audio.pentatonic;
+      const idx = (Math.max(1, combo) - 1) % scale.length;
+      const freq = scale[idx];
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.32, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + CONFIG.audio.noteSeconds);
+      // Give it a little higher harmonic so phone speakers carry it.
+      const h = ctx.createOscillator();
+      h.type = 'sine';
+      h.frequency.value = freq * 2;
+      const hg = ctx.createGain();
+      hg.gain.value = 0.08;
+      osc.connect(g);
+      h.connect(hg);
+      hg.connect(g);
+      g.connect(this.master);
+      const end = t + CONFIG.audio.noteSeconds + 0.05;
+      if (this.claimVoice(end)) {
+        osc.start(t);
+        osc.stop(end);
+        h.start(t);
+        h.stop(end);
+      }
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** Empty sky: a soft high tinkle. */
+  tinkle(_x: number, _y: number): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const freqs = [1567.98, 2093.0, 2637.0];
+      for (let i = 0; i < 2; i += 1) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freqs[(i + Math.floor(Math.random() * 3)) % freqs.length];
+        const g = ctx.createGain();
+        const start = t + i * 0.06;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(0.12, start + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.25);
+        osc.connect(g);
+        g.connect(this.master);
+        const end = start + 0.3;
+        if (this.claimVoice(end)) {
+          osc.start(start);
+          osc.stop(end);
+        }
+      }
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  get voiceCount(): number {
+    return this.voices;
+  }
+}

@@ -1,0 +1,623 @@
+// Effects layer: particles, rings, screen shake, and the per-type effect
+// entities (toy jumps, splats, puffs, confetti, fireworks, flying lights).
+// Listens on the event bus; the rules layer never imports this.
+import { CONFIG } from './config';
+import type { EventBus, GameEvent } from './events';
+import { baubleColor } from './objects/bauble';
+import { OUTLINE } from './objects/sticker';
+import { randInt, randRange, type RNG } from './rng';
+import type { FxApi } from './types';
+
+interface Particle {
+  active: boolean;
+  kind: 'dot' | 'shard' | 'sparkle' | 'star' | 'puff' | 'confetti';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+  rot: number;
+  vrot: number;
+  gravity: boolean;
+}
+
+interface Ring {
+  active: boolean;
+  x: number;
+  y: number;
+  r0: number;
+  r1: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface Toy {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  variant: number; // teddy / car / rocket / duck
+  bounced: boolean;
+  rot: number;
+  vrot: number;
+}
+
+interface Splat {
+  active: boolean;
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+}
+
+interface Firework {
+  active: boolean;
+  x: number;
+  y: number;
+  life: number;
+  color: string;
+}
+
+interface FlyingLight {
+  active: boolean;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  t: number;
+  onArrive: (() => void) | null;
+}
+
+export interface FxOptions {
+  bus: EventBus;
+  rng: RNG;
+  width: number;
+  height: number;
+  reducedMotion: () => boolean;
+}
+
+export class Fx implements FxApi {
+  private rng: RNG;
+  private bus: EventBus;
+  private height: number;
+  private reducedMotion: () => boolean;
+
+  // Particle pool, capped.
+  private particles: Particle[] = [];
+  private rings: Ring[] = [];
+  private toys: Toy[] = [];
+  private splats: Splat[] = [];
+  private puffs: Particle[] = [];
+  private confettiParts: Particle[] = [];
+  private fireworkBursts: Firework[] = [];
+  private flyingLights: FlyingLight[] = [];
+
+  // Screen shake.
+  private shakeLeft = 0;
+  private shakeDur = 0;
+  private shakeMag = 0;
+  shakeX = 0;
+  shakeY = 0;
+
+  // Halved while the frame budget is blown (set by render).
+  particleMult = 1;
+
+  constructor(opts: FxOptions) {
+    this.bus = opts.bus;
+    this.rng = opts.rng;
+    this.height = opts.height;
+    this.reducedMotion = opts.reducedMotion;
+    for (let i = 0; i < CONFIG.particleCap; i += 1) {
+      this.particles.push({
+        active: false, kind: 'dot', x: 0, y: 0, vx: 0, vy: 0, life: 0,
+        maxLife: 1, size: 1, color: '#fff', rot: 0, vrot: 0, gravity: true,
+      });
+    }
+    this.bus.on((e) => {
+      if (e.type === 'popped') this.onPopped(e);
+      if (e.type === 'emptyTap') this.onEmptyTap(e);
+    });
+  }
+
+  resize(_width: number, height: number): void {
+    this.height = height;
+  }
+
+  // --- Event reactions ------------------------------------------------------
+
+  private onPopped(e: Extract<GameEvent, { type: 'popped' }>): void {
+    const color = e.objectType === 'bauble' ? baubleColor(e.variant) : '#ffd76a';
+    this.ring(e.x, e.y, e.radius, color);
+    const n = randInt(this.rng, CONFIG.pop.particlesMin, CONFIG.pop.particlesMax);
+    this.spawnParticles(e.x, e.y, n, color, 'dot');
+    this.shake(CONFIG.pop.shakeMaxPx, CONFIG.pop.shakeDuration);
+    if (e.combo > CONFIG.pop.comboSparkleAfter) {
+      this.sparkleBurst(e.x, e.y, 5);
+    }
+  }
+
+  private onEmptyTap(e: { x: number; y: number }): void {
+    // Small star burst plus a ring; the tinkle sound is audio's job.
+    this.ring(e.x, e.y, 14, '#ffffff');
+    this.spawnParticles(e.x, e.y, 7, '#fff7cf', 'star');
+  }
+
+  // --- FxApi ----------------------------------------------------------------
+
+  ring(x: number, y: number, radius: number, color: string): void {
+    const active = this.rings.filter((r) => r.active).length;
+    if (active >= CONFIG.effectCaps.rings) return;
+    let slot = this.rings.find((r) => !r.active);
+    if (!slot) {
+      if (this.rings.length >= CONFIG.effectCaps.rings) return;
+      slot = { active: false, x: 0, y: 0, r0: 0, r1: 0, life: 0, maxLife: 1, color: '#fff' };
+      this.rings.push(slot);
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.r0 = radius * 0.5;
+    slot.r1 = radius * CONFIG.pop.ringGrow;
+    slot.maxLife = CONFIG.pop.ringDuration;
+    slot.life = slot.maxLife;
+    slot.color = color;
+  }
+
+  sparkleBurst(x: number, y: number, count: number): void {
+    this.spawnParticles(x, y, count, '#fff3b0', 'sparkle');
+  }
+
+  starBurst(x: number, y: number): void {
+    this.spawnParticles(x, y, 8, '#ffffff', 'star');
+  }
+
+  shake(px: number, seconds: number): void {
+    if (this.reducedMotion()) return;
+    this.shakeMag = px;
+    this.shakeDur = seconds;
+    this.shakeLeft = seconds;
+  }
+
+  shardBurst(x: number, y: number, radius: number, variant: number): void {
+    const color = baubleColor(variant);
+    this.spawnParticles(x, y, 8, color, 'shard', radius * 0.22);
+  }
+
+  toyJump(x: number, y: number, radius: number, variant: number): void {
+    const active = this.toys.filter((t) => t.active).length;
+    if (active >= CONFIG.effectCaps.toys) return;
+    let slot = this.toys.find((t) => !t.active);
+    if (!slot) {
+      if (this.toys.length >= CONFIG.effectCaps.toys) return;
+      slot = { active: false, x: 0, y: 0, vx: 0, vy: 0, r: 10, variant: 0, bounced: false, rot: 0, vrot: 0 };
+      this.toys.push(slot);
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.r = radius * 0.55;
+    slot.variant = variant % 4;
+    slot.vx = randRange(this.rng, -60, 60);
+    slot.vy = -randRange(this.rng, 320, 460);
+    slot.bounced = false;
+    slot.rot = 0;
+    slot.vrot = randRange(this.rng, -4, 4);
+  }
+
+  splat(x: number, y: number, radius: number): void {
+    const active = this.splats.filter((s) => s.active).length;
+    if (active >= CONFIG.effectCaps.splats) return;
+    let slot = this.splats.find((s) => !s.active);
+    if (!slot) {
+      if (this.splats.length >= CONFIG.effectCaps.splats) return;
+      slot = { active: false, x: 0, y: 0, r: 10, life: 0 };
+      this.splats.push(slot);
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.r = radius * 0.8;
+    slot.life = 1.3;
+  }
+
+  puff(x: number, y: number): void {
+    const active = this.puffs.filter((p) => p.active).length;
+    if (active >= CONFIG.effectCaps.puffs) return;
+    let slot = this.puffs.find((p) => !p.active);
+    if (!slot) {
+      if (this.puffs.length >= CONFIG.effectCaps.puffs) return;
+      slot = this.makeParticle('puff');
+      this.puffs.push(slot);
+    }
+    slot.active = true;
+    slot.x = x + randRange(this.rng, -6, 6);
+    slot.y = y + randRange(this.rng, -6, 6);
+    slot.vx = randRange(this.rng, -30, 30);
+    slot.vy = randRange(this.rng, -50, -10);
+    slot.size = randRange(this.rng, 7, 14);
+    slot.color = '#7ce07c';
+    slot.life = slot.maxLife = randRange(this.rng, 0.5, 0.9);
+    slot.gravity = false;
+    slot.rot = 0;
+    slot.vrot = 0;
+  }
+
+  confetti(x: number, y: number, count: number): void {
+    const colors = ['#ff4d5e', '#ffc93c', '#3ddc84', '#4dc9ff', '#b06bff', '#ff8c42'];
+    for (let i = 0; i < count; i += 1) {
+      const active = this.confettiParts.filter((c) => c.active).length;
+      if (active >= CONFIG.effectCaps.confetti) return;
+      let slot = this.confettiParts.find((c) => !c.active);
+      if (!slot) {
+        if (this.confettiParts.length >= CONFIG.effectCaps.confetti) return;
+        slot = this.makeParticle('confetti');
+        this.confettiParts.push(slot);
+      }
+      slot.active = true;
+      slot.x = x;
+      slot.y = y;
+      const a = randRange(this.rng, 0, Math.PI * 2);
+      const sp = randRange(this.rng, 120, 420);
+      slot.vx = Math.cos(a) * sp;
+      slot.vy = Math.sin(a) * sp - 120;
+      slot.size = randRange(this.rng, 5, 9);
+      slot.color = colors[randInt(this.rng, 0, colors.length - 1)];
+      slot.life = slot.maxLife = randRange(this.rng, 1.0, 1.8);
+      slot.gravity = true;
+      slot.rot = randRange(this.rng, 0, Math.PI * 2);
+      slot.vrot = randRange(this.rng, -8, 8);
+    }
+  }
+
+  fireworks(x: number, y: number): void {
+    const active = this.fireworkBursts.filter((f) => f.active).length;
+    if (active >= CONFIG.effectCaps.fireworks) return;
+    let slot = this.fireworkBursts.find((f) => !f.active);
+    if (!slot) {
+      if (this.fireworkBursts.length >= CONFIG.effectCaps.fireworks) return;
+      slot = { active: false, x: 0, y: 0, life: 0, color: '#fff' };
+      this.fireworkBursts.push(slot);
+    }
+    const colors = ['#ff4d5e', '#ffc93c', '#3ddc84', '#4dc9ff', '#b06bff'];
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.life = 0.9;
+    slot.color = colors[randInt(this.rng, 0, colors.length - 1)];
+    this.spawnParticles(x, y, 16, slot.color, 'sparkle');
+  }
+
+  /** A glowing light travels from (x0,y0) to the tree; onArrive fires on landing. */
+  sendLight(x0: number, y0: number, x1: number, y1: number, onArrive: () => void): void {
+    const active = this.flyingLights.filter((l) => l.active).length;
+    if (active >= CONFIG.effectCaps.flyingLights) {
+      onArrive(); // never lose a light to the cap
+      return;
+    }
+    let slot = this.flyingLights.find((l) => !l.active);
+    if (!slot) {
+      if (this.flyingLights.length >= CONFIG.effectCaps.flyingLights) {
+        onArrive();
+        return;
+      }
+      slot = { active: false, x0: 0, y0: 0, x1: 0, y1: 0, t: 0, onArrive: null };
+      this.flyingLights.push(slot);
+    }
+    slot.active = true;
+    slot.x0 = x0;
+    slot.y0 = y0;
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.t = 0;
+    slot.onArrive = onArrive;
+  }
+
+  // --- internals ------------------------------------------------------------
+
+  private makeParticle(kind: Particle['kind']): Particle {
+    return {
+      active: false, kind, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1,
+      size: 4, color: '#fff', rot: 0, vrot: 0, gravity: true,
+    };
+  }
+
+  private spawnParticles(
+    x: number,
+    y: number,
+    count: number,
+    color: string,
+    kind: Particle['kind'],
+    size?: number,
+  ): void {
+    const n = Math.round(count * this.particleMult);
+    for (let i = 0; i < n; i += 1) {
+      const active = this.particles.filter((p) => p.active).length;
+      if (active >= CONFIG.particleCap) return;
+      let slot = this.particles.find((p) => !p.active);
+      if (!slot) return; // pool exhausted (should not happen; cap guards)
+      slot.active = true;
+      slot.kind = kind;
+      slot.x = x;
+      slot.y = y;
+      const a = randRange(this.rng, 0, Math.PI * 2);
+      const sp = randRange(this.rng, CONFIG.pop.particleSpeed[0], CONFIG.pop.particleSpeed[1]);
+      slot.vx = Math.cos(a) * sp;
+      slot.vy = Math.sin(a) * sp;
+      slot.size = size ?? randRange(this.rng, 3, 7);
+      slot.color = color;
+      slot.life = slot.maxLife = randRange(this.rng, CONFIG.pop.particleLife[0], CONFIG.pop.particleLife[1]);
+      slot.gravity = kind !== 'sparkle' && kind !== 'star';
+      slot.rot = randRange(this.rng, 0, Math.PI * 2);
+      slot.vrot = randRange(this.rng, -10, 10);
+    }
+  }
+
+  step(dt: number): void {
+    // Screen shake decay.
+    if (this.shakeLeft > 0) {
+      this.shakeLeft -= dt;
+      const k = Math.max(0, this.shakeLeft / this.shakeDur);
+      this.shakeX = randRange(this.rng, -1, 1) * this.shakeMag * k;
+      this.shakeY = randRange(this.rng, -1, 1) * this.shakeMag * k;
+    } else {
+      this.shakeX = 0;
+      this.shakeY = 0;
+    }
+
+    const drag = Math.exp(-CONFIG.pop.particleDrag * dt);
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.vx *= drag;
+      p.vy *= drag;
+      if (p.gravity) p.vy += CONFIG.pop.particleGravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+    }
+    for (const r of this.rings) {
+      if (!r.active) continue;
+      r.life -= dt;
+      if (r.life <= 0) r.active = false;
+    }
+    for (const t of this.toys) {
+      if (!t.active) continue;
+      t.vy += CONFIG.pop.particleGravity * 0.8 * dt;
+      t.x += t.vx * dt;
+      t.y += t.vy * dt;
+      t.rot += t.vrot * dt;
+      const floor = this.height - t.r;
+      if (!t.bounced && t.vy > 0 && t.y >= floor) {
+        t.y = floor;
+        t.vy = -t.vy * 0.55; // bounce once at the bottom
+        t.bounced = true;
+      }
+      if (t.bounced && t.y > this.height + t.r * 2) t.active = false;
+      if (t.y > this.height + t.r * 4) t.active = false;
+    }
+    for (const s of this.splats) {
+      if (!s.active) continue;
+      s.life -= dt;
+      s.y += 90 * dt; // slides down
+      if (s.life <= 0) s.active = false;
+    }
+    const pdrag = Math.exp(-1.5 * dt);
+    for (const p of this.puffs) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.vx *= pdrag;
+      p.vy *= pdrag;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.size += 12 * dt;
+    }
+    for (const c of this.confettiParts) {
+      if (!c.active) continue;
+      c.life -= dt;
+      if (c.life <= 0) {
+        c.active = false;
+        continue;
+      }
+      c.vx *= drag;
+      c.vy = c.vy * drag + 500 * dt;
+      c.x += c.vx * dt + Math.sin(c.life * 12) * 30 * dt;
+      c.y += c.vy * dt;
+      c.rot += c.vrot * dt;
+      if (c.y > this.height + 20) c.active = false;
+    }
+    for (const f of this.fireworkBursts) {
+      if (!f.active) continue;
+      f.life -= dt;
+      if (f.life <= 0) f.active = false;
+    }
+    for (const l of this.flyingLights) {
+      if (!l.active) continue;
+      l.t += dt / CONFIG.tree.lightTravel;
+      if (l.t >= 1) {
+        l.active = false;
+        if (l.onArrive) l.onArrive();
+        l.onArrive = null;
+      }
+    }
+  }
+
+  // --- drawing --------------------------------------------------------------
+
+  draw(ctx: CanvasRenderingContext2D): void {
+    // Rings.
+    for (const r of this.rings) {
+      if (!r.active) continue;
+      const k = 1 - r.life / r.maxLife;
+      const rad = r.r0 + (r.r1 - r.r0) * k;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
+      ctx.lineWidth = 3 + 3 * (1 - k);
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = 0.8 * (1 - k);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    // Splats (under objects visually, but fine here).
+    for (const s of this.splats) {
+      if (!s.active) continue;
+      const k = s.life / 1.3;
+      ctx.globalAlpha = 0.75 * k;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.r * (1.3 - 0.3 * k), s.r * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(s.x - s.r * 0.7, s.y + s.r * 0.2, s.r * 0.3, s.r * 0.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(s.x + s.r * 0.8, s.y - s.r * 0.1, s.r * 0.22, s.r * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // Toys.
+    for (const t of this.toys) {
+      if (!t.active) continue;
+      drawToy(ctx, t.x, t.y, t.r, t.variant, t.rot);
+    }
+    // Puffs.
+    for (const p of this.puffs) {
+      if (!p.active) continue;
+      const k = p.life / p.maxLife;
+      ctx.globalAlpha = 0.55 * k;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // Confetti.
+    for (const c of this.confettiParts) {
+      if (!c.active) continue;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.size / 2, -c.size / 3, c.size, c.size * 0.66);
+      ctx.restore();
+    }
+    // Particles.
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      const k = p.life / p.maxLife;
+      ctx.globalAlpha = Math.min(1, k * 1.6);
+      ctx.fillStyle = p.color;
+      if (p.kind === 'shard') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.lineTo(p.size * 0.8, p.size * 0.6);
+        ctx.lineTo(-p.size * 0.8, p.size * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (p.kind === 'sparkle' || p.kind === 'star') {
+        drawSparkle(ctx, p.x, p.y, p.size * (0.6 + k * 0.8), p.rot, p.color);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.4 + k * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Flying lights.
+    for (const l of this.flyingLights) {
+      if (!l.active) continue;
+      const t = l.t;
+      // Arc toward the tree.
+      const mx = (l.x0 + l.x1) / 2;
+      const my = Math.min(l.y0, l.y1) - 120;
+      const x = (1 - t) * (1 - t) * l.x0 + 2 * (1 - t) * t * mx + t * t * l.x1;
+      const y = (1 - t) * (1 - t) * l.y0 + 2 * (1 - t) * t * my + t * t * l.y1;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, 14);
+      glow.addColorStop(0, 'rgba(255,240,170,0.95)');
+      glow.addColorStop(1, 'rgba(255,240,170,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffbe8';
+      ctx.fill();
+    }
+  }
+
+  get particleCount(): number {
+    return this.particles.filter((p) => p.active).length;
+  }
+}
+
+function drawSparkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  rot: number,
+  color: string,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2;
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(
+      Math.cos(a + 0.3) * size * 0.4,
+      Math.sin(a + 0.3) * size * 0.4,
+      Math.cos(a) * size,
+      Math.sin(a) * size,
+    );
+    ctx.quadraticCurveTo(
+      Math.cos(a - 0.3) * size * 0.4,
+      Math.sin(a - 0.3) * size * 0.4,
+      0,
+      0,
+    );
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+// Placeholder toy shapes; real teddy/car/rocket/duck art lands in phase 2.
+function drawToy(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  variant: number,
+  rot: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const colors = ['#c98850', '#ff4d5e', '#e8e8f0', '#ffc93c'];
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = colors[variant % 4];
+  ctx.fill();
+  ctx.lineWidth = Math.max(2, r * 0.18);
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+  ctx.restore();
+}

@@ -1,0 +1,107 @@
+// Bauble: six bright colours with stripes, dots or a star.
+// Bursts into shards and sparkles on pop.
+import type { ObjectTypeDef } from '../types';
+import { OUTLINE, darken, face, highlight, outlineWidth, shade, starPath } from './sticker';
+
+export const BAUBLE_COLORS = [
+  '#ff4d5e', // red
+  '#ffc93c', // gold
+  '#3ddc84', // green
+  '#4dc9ff', // blue
+  '#b06bff', // purple
+  '#ff8c42', // orange
+] as const;
+
+const PATTERNS = ['stripes', 'dots', 'star'] as const;
+
+// variant encodes colour*3 + pattern.
+function colorOf(variant: number): string {
+  return BAUBLE_COLORS[variant % BAUBLE_COLORS.length];
+}
+function patternOf(variant: number): string {
+  return PATTERNS[Math.floor(variant / BAUBLE_COLORS.length) % PATTERNS.length];
+}
+
+export const baubleDef: ObjectTypeDef = {
+  type: 'bauble',
+  weight: 1, // phase 1: the only type; weights get real in phase 2
+  draw(ctx, obj, pad) {
+    const r = obj.r;
+    // The ball centre sits exactly at the pad centre; the cap fits inside
+    // because callers pass pad >= r * 1.4.
+    const cx = pad;
+    const cy = pad;
+    const color = colorOf(obj.variant);
+    const lw = outlineWidth(r);
+
+    // Cap and hook.
+    ctx.beginPath();
+    ctx.rect(cx - r * 0.18, cy - r - r * 0.16, r * 0.36, r * 0.24);
+    ctx.fillStyle = '#e8c86a';
+    ctx.fill();
+    ctx.lineWidth = lw * 0.7;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy - r - r * 0.24, r * 0.12, Math.PI, 0);
+    ctx.lineWidth = lw * 0.7;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+
+    // Ball.
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    // Pattern, clipped to the ball.
+    ctx.save();
+    ctx.clip();
+    const pattern = patternOf(obj.variant);
+    if (pattern === 'stripes') {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.5);
+      for (let i = -2; i <= 2; i += 1) {
+        ctx.fillRect(-r * 1.2, i * r * 0.44 - r * 0.09, r * 2.4, r * 0.18);
+      }
+      ctx.restore();
+    } else if (pattern === 'dots') {
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      const dots: [number, number][] = [
+        [-0.55, -0.45], [0.5, -0.55], [-0.62, 0.35], [0.6, 0.4], [0, 0.72], [-0.15, -0.05],
+      ];
+      for (const [dx, dy] of dots) {
+        ctx.beginPath();
+        ctx.arc(cx + dx * r, cy + dy * r, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      starPath(ctx, cx, cy - r * 0.05, r * 0.55, r * 0.24);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fill();
+    }
+    // Simple shading along the bottom.
+    shade(ctx, cx, cy, r, darken(color, 0.22));
+    ctx.restore();
+
+    // Outline on top of everything.
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+
+    highlight(ctx, cx - r * 0.42, cy - r * 0.45, r * 0.2, r * 0.11);
+    face(ctx, cx, cy + r * 0.12, r * 0.82);
+  },
+  onPop(ctx, obj) {
+    // Generic ring/particles come from the 'popped' event; add shards and
+    // sparkles in the bauble's colour.
+    ctx.fx.shardBurst(obj.x, obj.y, obj.r, obj.variant);
+    ctx.fx.sparkleBurst(obj.x, obj.y, 6);
+  },
+};
+
+export { colorOf as baubleColor, patternOf as baublePattern };

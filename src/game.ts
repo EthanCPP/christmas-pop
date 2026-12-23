@@ -1,0 +1,471 @@
+// The rules layer. Pure logic — no DOM, no drawing, no audio. Emits events;
+// audio, particles and tree listen elsewhere.
+import { CONFIG, objectRadius, targetObjectCount, touchRadius } from './config';
+import { EventBus } from './events';
+import { getDef, commonDefs, specialDefs } from './objects/registry';
+import { mulberry32, pick, randInt, randRange, type RNG } from './rng';
+import type { FxApi, GameObject, ObjectTypeDef, PopContext } from './types';
+
+interface QueuedPop {
+  obj: GameObject;
+  at: number;
+}
+
+export interface GameOptions {
+  width: number;
+  height: number;
+  seed?: number;
+  bus?: EventBus;
+  fx?: FxApi; // only handed to object onPop via PopContext
+  fill?: boolean; // start with a full screen (default true)
+}
+
+export class Game {
+  readonly bus: EventBus;
+  rng: RNG;
+  seed: number;
+  time = 0;
+  width: number;
+  height: number;
+  objects: GameObject[] = [];
+  private nextId = 1;
+  private queuedPops: QueuedPop[] = [];
+
+  // Combo state.
+  comboCount = 0;
+  lastPopTime = -Infinity;
+
+  // Counters for spawn rules.
+  totalPops = 0;
+  private lastSpecialType: string | null = null;
+
+  // Input state.
+  hasTouched = false;
+  lastTouchTime = -Infinity;
+
+  // Spawn timers.
+  private replaceTimer = 0;
+  private growTimer = 0;
+  // How long the screen has had fewer than minVisible objects.
+  belowMinTime = 0;
+
+  private fx: FxApi | null;
+
+  constructor(opts: GameOptions) {
+    this.width = opts.width;
+    this.height = opts.height;
+    this.seed = opts.seed ?? 1225;
+    this.rng = mulberry32(this.seed);
+    this.bus = opts.bus ?? new EventBus();
+    this.fx = opts.fx ?? null;
+    if (opts.fill !== false) this.fillScreen();
+  }
+
+  get objectRadius(): number {
+    return objectRadius(this.width, this.height);
+  }
+
+  get touchRadius(): number {
+    return touchRadius(this.objectRadius);
+  }
+
+  get targetCount(): number {
+    return targetObjectCount(this.width, this.height);
+  }
+
+  // --- Spawning -----------------------------------------------------------
+
+  private fillScreen(): void {
+    const n = this.targetCount;
+    const r = this.objectRadius;
+    for (let i = 0; i < n; i += 1) {
+      this.spawn(pickType(this.rng, this), randRange(this.rng, r, this.width - r), randRange(this.rng, r, this.height - r));
+    }
+  }
+
+  /** Spawn an object. Without a type, the weighted mix picks one. */
+  spawn(
+    type?: string | ObjectTypeDef,
+    x?: number,
+    y?: number,
+    opts?: { grow?: boolean },
+  ): GameObject | null {
+    const def = typeof type === 'string' ? getDef(type) : (type ?? pickType(this.rng, this));
+    const r = this.objectRadius;
+    const margin = r + 6;
+    if (def.special && !this.specialAllowed(def)) return null;
+    const px = x ?? randRange(this.rng, margin, this.width - margin);
+    const py = y ?? this.height + r; // rise from the bottom by default
+    const obj: GameObject = {
+      id: this.nextId++,
+      type: def.type,
+      x: px,
+      y: py,
+      r,
+      variant: randInt(this.rng, 0, 35),
+      born: this.time,
+      riseFactor: randRange(this.rng, 1 - CONFIG.object.riseVariation, 1 + CONFIG.object.riseVariation),
+      swayPhase: randRange(this.rng, 0, Math.PI * 2),
+      wobblePhase: randRange(this.rng, 0, Math.PI * 2),
+      growScale: opts?.grow ? 0 : 1,
+      vx: 0,
+      vy: 0,
+      gone: false,
+      poppable: true,
+      poppableAt: 0,
+      data: {},
+    };
+    this.objects.push(obj);
+    if (def.special) this.lastSpecialType = def.type;
+    return obj;
+  }
+
+  private specialAllowed(def: ObjectTypeDef): boolean {
+    return this.specialAllowedFor(def);
+  }
+
+  /** Public view of the special spawn rules (used by type picking). */
+  specialAllowedFor(_def: ObjectTypeDef): boolean {
+    if (this.totalPops < CONFIG.special.minPopsBefore) return false;
+    const onScreen = this.objects.filter((o) => !o.gone && getDef(o.type).special).length;
+    if (onScreen >= CONFIG.special.maxOnScreen) return false;
+    return true;
+  }
+
+  lastSpecialTypeFor(): string | null {
+    return this.lastSpecialType;
+  }
+
+  /** Resize keeps all progress: objects stay, bounds update. */
+  resize(width: number, height: number): void {
+    this.width = width;
+    this.height = height;
+    const r = this.objectRadius;
+    for (const o of this.objects) {
+      o.r = r;
+      o.x = Math.min(Math.max(o.x, r * 0.5), width - r * 0.5);
+      if (o.y > height + r * 2) o.y = height + r;
+    }
+  }
+
+  // --- Stepping -----------------------------------------------------------
+
+  step(dt: number): void {
+    this.time += dt;
+    const cfg = CONFIG.object;
+
+    // Grow on-screen replacements when below the minimum.
+    const alive = this.objects.filter((o) => !o.gone);
+    if (alive.length < CONFIG.spawn.minVisible) {
+      this.belowMinTime += dt;
+      this.growTimer += dt;
+      while (this.growTimer >= CONFIG.spawn.growInterval) {
+        this.growTimer -= CONFIG.spawn.growInterval;
+        this.spawnGrowing();
+      }
+    } else {
+      this.belowMinTime = 0;
+      this.growTimer = 0;
+    }
+
+    // Replacements rise from the bottom.
+    this.replaceTimer += dt;
+    while (this.replaceTimer >= CONFIG.spawn.replaceInterval) {
+      this.replaceTimer -= CONFIG.spawn.replaceInterval;
+      const count = this.objects.filter((o) => !o.gone).length;
+      if (count < this.targetCount) this.spawn();
+    }
+
+    // Rise, sway, push apart, grow in.
+    const riseSpeed = (this.height / CONFIG.object.riseSeconds);
+    const swayOmega = (Math.PI * 2) / CONFIG.object.swayPeriod;
+    for (const o of this.objects) {
+      if (o.gone) continue;
+      o.y -= riseSpeed * o.riseFactor * dt;
+      o.x += Math.cos(this.time * swayOmega + o.swayPhase) * cfg.swayAmpFrac * o.r * swayOmega * dt;
+      if (o.growScale < 1) {
+        o.growScale = Math.min(1, o.growScale + dt / CONFIG.spawn.growDuration);
+      }
+      // Escaping off the top has no consequence: just remove and replace.
+      if (o.y < -o.r * 1.6) o.gone = true;
+      // Keep x inside the screen (softly).
+      if (o.x < o.r * 0.4) o.x = o.r * 0.4;
+      if (o.x > this.width - o.r * 0.4) o.x = this.width - o.r * 0.4;
+    }
+    this.pushApart(dt);
+
+    // Process queued chain pops.
+    if (this.queuedPops.length > 0) {
+      const due = this.queuedPops.filter((q) => q.at <= this.time);
+      if (due.length > 0) {
+        this.queuedPops = this.queuedPops.filter((q) => q.at > this.time);
+        for (const q of due) this.pop(q.obj);
+      }
+    }
+
+    // Drop gone objects.
+    this.objects = this.objects.filter((o) => !o.gone);
+  }
+
+  /** Spawn an on-screen grower at the emptiest of 9 random positions. */
+  private spawnGrowing(): GameObject | null {
+    const r = this.objectRadius;
+    const margin = r + 6;
+    let best: { x: number; y: number; score: number } | null = null;
+    for (let i = 0; i < CONFIG.spawn.growCandidates; i += 1) {
+      const x = randRange(this.rng, margin, this.width - margin);
+      const y = randRange(this.rng, margin, this.height - margin);
+      let nearest = Infinity;
+      for (const o of this.objects) {
+        if (o.gone) continue;
+        const d = Math.hypot(o.x - x, o.y - y);
+        if (d < nearest) nearest = d;
+      }
+      if (nearest === Infinity) nearest = 1e9;
+      // Prefer empty sky: also avoid the very bottom where the tree stands.
+      const score = nearest - (y > this.height * 0.75 ? 200 : 0);
+      if (!best || score > best.score) best = { x, y, score };
+    }
+    if (!best) return null;
+    return this.spawn(undefined, best.x, best.y, { grow: true });
+  }
+
+  private pushApart(dt: number): void {
+    const objs = this.objects;
+    for (let i = 0; i < objs.length; i += 1) {
+      for (let j = i + 1; j < objs.length; j += 1) {
+        const a = objs[i];
+        const b = objs[j];
+        if (a.gone || b.gone) continue;
+        const minD = (a.r + b.r) * 0.92 * Math.max(a.growScale, b.growScale);
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d = Math.hypot(dx, dy);
+        if (d >= minD) continue;
+        if (d < 0.001) {
+          dx = this.rng() - 0.5;
+          dy = this.rng() - 0.5;
+          d = Math.hypot(dx, dy) || 1;
+        }
+        const overlap = (minD - d) / minD;
+        const push = CONFIG.object.pushStrength * overlap * dt;
+        const nx = dx / d;
+        const ny = dy / d;
+        a.vx -= nx * push;
+        a.vy -= ny * push;
+        b.vx += nx * push;
+        b.vy += ny * push;
+      }
+    }
+    const damp = Math.pow(CONFIG.object.pushDamping, dt * 60);
+    for (const o of objs) {
+      if (o.gone) continue;
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.vx *= damp;
+      o.vy *= damp;
+    }
+  }
+
+  // --- Popping -------------------------------------------------------------
+
+  /** Pop on tap: closest object within touch radius, else empty sky. */
+  tapAt(x: number, y: number): GameObject | null {
+    this.hasTouched = true;
+    this.lastTouchTime = this.time;
+    const tr = this.touchRadius;
+    let best: GameObject | null = null;
+    let bestD = Infinity;
+    for (const o of this.objects) {
+      if (o.gone || !this.canPop(o)) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    // The very first touch pops the nearest object, wherever he taps.
+    const firstTouch = CONFIG.touch.firstTouchPopsNearest && !this.hadRealTouch;
+    if (best && (firstTouch || bestD <= tr)) {
+      this.hadRealTouch = true;
+      this.pop(best);
+      return best;
+    }
+    this.hadRealTouch = true;
+    this.bus.emit({ type: 'emptyTap', x, y });
+    return null;
+  }
+
+  private hadRealTouch = false;
+
+  /** Swipe: pop everything along the segment between two finger positions. */
+  swipeAlong(x0: number, y0: number, x1: number, y1: number): GameObject[] {
+    this.hasTouched = true;
+    this.lastTouchTime = this.time;
+    this.hadRealTouch = true;
+    const tr = this.touchRadius;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len2 = dx * dx + dy * dy;
+    const hit: GameObject[] = [];
+    for (const o of this.objects) {
+      if (o.gone || !this.canPop(o)) continue;
+      let t = 0;
+      if (len2 > 0) {
+        t = ((o.x - x0) * dx + (o.y - y0) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+      }
+      const px = x0 + t * dx;
+      const py = y0 + t * dy;
+      if (Math.hypot(o.x - px, o.y - py) <= tr) hit.push(o);
+    }
+    for (const o of hit) this.pop(o);
+    if (hit.length === 0) this.bus.emit({ type: 'emptyTap', x: x1, y: y1 });
+    return hit;
+  }
+
+  /** A pop attempt from the hint hand — pops the object it points at,
+   *  falling back to the nearest poppable object. Does not count as a user
+   *  touch (the hint timer keeps running). */
+  hintTap(x?: number, y?: number): GameObject | null {
+    const px = x ?? this.width / 2;
+    const py = y ?? this.height / 2;
+    let best: GameObject | null = null;
+    let bestD = Infinity;
+    for (const o of this.objects) {
+      if (o.gone || !this.canPop(o)) continue;
+      const d = Math.hypot(o.x - px, o.y - py);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    if (best) this.pop(best);
+    return best;
+  }
+
+  canPop(o: GameObject): boolean {
+    return o.poppable && this.time >= o.poppableAt && o.growScale > 0.3;
+  }
+
+  /** Queue a pop with a delay. Never pops recursively; gone objects no-op. */
+  queuePop(obj: GameObject, delay: number): void {
+    if (obj.gone) return;
+    this.queuedPops.push({ obj, at: this.time + delay });
+  }
+
+  popAt(x: number, y: number, radius: number, excludeId?: number): GameObject | null {
+    let best: GameObject | null = null;
+    let bestD = Infinity;
+    for (const o of this.objects) {
+      if (o.gone || o.id === excludeId || !this.canPop(o)) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d <= radius && d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    if (best) this.pop(best);
+    return best;
+  }
+
+  popAllWithin(x: number, y: number, radius: number, excludeId?: number): GameObject[] {
+    const out: GameObject[] = [];
+    for (const o of this.objects) {
+      if (o.gone || o.id === excludeId || !this.canPop(o)) continue;
+      if (Math.hypot(o.x - x, o.y - y) <= radius) out.push(o);
+    }
+    out.sort((a, b) =>
+      Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+    );
+    return out;
+  }
+
+  pushNearby(x: number, y: number, radius: number, strength: number): void {
+    for (const o of this.objects) {
+      if (o.gone) continue;
+      const dx = o.x - x;
+      const dy = o.y - y;
+      const d = Math.hypot(dx, dy);
+      if (d > radius || d < 0.001) continue;
+      const fall = 1 - d / radius;
+      o.vx += (dx / d) * strength * fall;
+      o.vy += (dy / d) * strength * fall;
+    }
+  }
+
+  private pop(obj: GameObject): void {
+    if (obj.gone) return; // popping what is already gone does nothing
+    if (!this.canPop(obj)) return;
+    obj.gone = true;
+    this.totalPops += 1;
+
+    // Combo: each pop within the window of the last climbs the scale.
+    if (this.time - this.lastPopTime <= CONFIG.pop.comboWindow) {
+      this.comboCount += 1;
+    } else {
+      this.comboCount = 1;
+    }
+    this.lastPopTime = this.time;
+
+    this.bus.emit({
+      type: 'popped',
+      objectId: obj.id,
+      objectType: obj.type,
+      x: obj.x,
+      y: obj.y,
+      radius: obj.r,
+      variant: obj.variant,
+      combo: this.comboCount,
+    });
+
+    const ctx = this.makePopContext();
+    getDef(obj.type).onPop(ctx, obj);
+  }
+
+  private makePopContext(): PopContext {
+    const game = this;
+    return {
+      game: {
+        time: this.time,
+        width: this.width,
+        height: this.height,
+        rng: this.rng,
+        objects: this.objects,
+        queuePop: (o, d) => game.queuePop(o, d),
+        popAt: (x, y, r, e) => game.popAt(x, y, r, e),
+        popAllWithin: (x, y, r, e) => game.popAllWithin(x, y, r, e),
+        pushNearby: (x, y, r, s) => game.pushNearby(x, y, r, s),
+        spawn: (t, x, y, o) => game.spawn(t, x, y, o),
+      },
+      fx: this.fx as FxApi,
+      emit: (e) => this.bus.emit(e),
+      rng: this.rng,
+      time: this.time,
+    };
+  }
+
+  /** How long the screen has had fewer than minVisible objects (for tests). */
+  get belowMinFor(): number {
+    return this.belowMinTime;
+  }
+}
+
+// Weighted type choice: common pool 80% (baubles and presents twice as
+// likely as the others once phase 2 lands), special pool 20% with its rules.
+function pickType(rng: RNG, game: Game): ObjectTypeDef {
+  const specials = specialDefs().filter((d) => game.specialAllowedFor(d));
+  if (specials.length > 0 && rng() < CONFIG.special.chance) {
+    const allowed = specials.filter((d) => d.type !== game.lastSpecialTypeFor());
+    const pool = allowed.length > 0 ? allowed : specials;
+    return pick(rng, pool);
+  }
+  const commons = commonDefs();
+  const total = commons.reduce((s, d) => s + d.weight, 0);
+  let roll = rng() * total;
+  for (const d of commons) {
+    roll -= d.weight;
+    if (roll <= 0) return d;
+  }
+  return commons[commons.length - 1];
+}
