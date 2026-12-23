@@ -86,8 +86,45 @@ doesn't, the last passing tag, and what to check by hand.
   spawning the nine GRID_VARIANTS without stepping, then waiting 120ms —
   stepping would let the replacement timer add stray baubles.
 
+## Phase 2 — presents, snowballs, bells
+
+- **Registry-only extension.** Three new files (`src/objects/present.ts`,
+  `snowball.ts`, `bell.ts`) registered in `registry.ts`; the main loop was
+  not touched, per the docs rule that adding a type must not edit `game.ts`.
+- **Variant encoding.** All types use `variant = colourBagIndex * 3 +
+  pattern(0..2)` from the spawn site; each def decodes it its own way —
+  present: wrap colour from the six-colour bauble palette + ribbon style
+  (`variant % 3`), snowball: one of three white tints, bell: one of three
+  golds. Keeps the shared `nextColor()` bag working for every type.
+- **Weights.** Bauble 2, present 2, snowball 1, bell 1 — "baubles and
+  presents twice as likely as the others". Unit-tested by spawn counts
+  (3 seeds × 200 untyped spawns) and by the def weights directly.
+- **Pop behaviours.** Present: confetti (`CONFIG.present.paperCount = 14`)
+  plus a toy jump — teddy, car, rocket or duck by `variant % 4`, drawn in
+  the sticker style in `fx.drawToy`. Snowball: a splat that slides and
+  fades (fx) plus a falling-noise sound. Bell: no particles of its own —
+  it rings (audio) and shoves everything within
+  `r * CONFIG.bell.pushRadiusMult (2.6)` with `pushStrength 430`, via
+  `game.pushNearby`.
+- **Audio.** Bell ring is one claimed voice with three sine partials
+  (`bellBase 1180 Hz`, ratios 1 / 2.76 / 5.4, gains 0.3 / 0.15 / 0.075,
+  0.8s fade). Snowfall is a loop-free noise burst through a lowpass swept
+  2400 → 350 Hz over 0.55s. Both routed from the `popped` event by object
+  type, so rules stay out of audio.
+- **Screenshot staging gotcha.** `step()` resets `growTimer` to 0 whenever
+  the screen is at or above `minVisible`, so pinning the spawn timers at
+  staging time is not enough for the pop-frames shot: the pin is wiped
+  before the pops empty the screen, and the growers (`growInterval 0.04s`)
+  refill it within 300ms. The test now re-pins `growTimer`/`replaceTimer`
+  after popping, and clears fx entity arrays (runtime-accessible despite
+  TS `private`) so the hand-dismiss pop's toy/confetti can't bleed in.
+  Also fixed: `popAt(x, y, r, excludeId)` — the fourth argument excludes,
+  so passing the object's own id popped nothing.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
   production build OK. Tagged `phase-1-baubles`, review fixes tagged
   `step-1b`.
+- Phase 2: complete. Typecheck clean, 40 unit tests, 15 e2e tests,
+  production build OK (41.5 kB JS). Tagged `phase-2-objects`.

@@ -109,6 +109,25 @@ export const CONFIG = {
     noteSeconds: 0.3,
     // C major pentatonic: C5 D5 E5 G5 A5
     pentatonic: [523.25, 587.33, 659.25, 783.99, 880.0],
+    // Bell ring: partials at 1x, 2.76x and 5.4x the base, each quieter.
+    bellBase: 1180,
+    bellPartials: [1, 2.76, 5.4],
+    bellGains: [0.3, 0.15, 0.075],
+    bellFadeSeconds: 0.8,
+    // Snowball: falling noise sweeping down in pitch.
+    snowNoiseSeconds: 0.55,
+    snowNoiseFromHz: 2400,
+    snowNoiseToHz: 350,
+    snowNoiseGain: 0.35,
+  },
+  present: {
+    paperCount: 14, // confetti pieces of "paper" flying off the box
+  },
+  bell: {
+    // The bell shove: radius as a multiple of the bell radius, strength in
+    // px/s at the centre (linear falloff to the edge).
+    pushRadiusMult: 2.6,
+    pushStrength: 430,
   },
   special: {
     chance: 0.2, // fraction of spawns that are special

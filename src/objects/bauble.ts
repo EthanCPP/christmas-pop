@@ -24,7 +24,7 @@ function patternOf(variant: number): string {
 
 export const baubleDef: ObjectTypeDef = {
   type: 'bauble',
-  weight: 1, // phase 1: the only type; weights get real in phase 2
+  weight: 2, // baubles and presents are twice as likely as the others
   draw(ctx, obj, pad) {
     const r = obj.r;
     // The ball centre sits exactly at the pad centre; the cap fits inside

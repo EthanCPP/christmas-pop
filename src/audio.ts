@@ -90,6 +90,64 @@ export class AudioEngine {
   private onPopped(e: Extract<import('./events').GameEvent, { type: 'popped' }>): void {
     this.pop();
     this.note(e.combo);
+    // Type-specific layer on top of the shared pop + combo note.
+    if (e.objectType === 'bell') this.ring();
+    if (e.objectType === 'snowball') this.snowfall();
+  }
+
+  /** Bell: sines at 1180Hz and at 2.76x and 5.4x, each quieter, 0.8s fade. */
+  ring(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const end = t + CONFIG.audio.bellFadeSeconds + 0.05;
+      if (!this.claimVoice(end)) return;
+      for (let i = 0; i < CONFIG.audio.bellPartials.length; i += 1) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = CONFIG.audio.bellBase * CONFIG.audio.bellPartials[i];
+        const g = ctx.createGain();
+        const peak = CONFIG.audio.bellGains[i];
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t + CONFIG.audio.bellFadeSeconds);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(t);
+        osc.stop(end);
+      }
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** Snowball: a burst of noise sweeping down in pitch, like falling snow. */
+  snowfall(): void {
+    if (!this.canPlay() || !this.ctx || !this.master || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(CONFIG.audio.snowNoiseFromHz, t);
+      lp.frequency.exponentialRampToValueAtTime(CONFIG.audio.snowNoiseToHz, t + CONFIG.audio.snowNoiseSeconds);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(CONFIG.audio.snowNoiseGain, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + CONFIG.audio.snowNoiseSeconds);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      const end = t + CONFIG.audio.snowNoiseSeconds + 0.05;
+      if (this.claimVoice(end)) {
+        src.start(t);
+        src.stop(end);
+      }
+    } catch {
+      this.broken = true;
+    }
   }
 
   /** Pop: sine sliding 900→170Hz over 0.09s plus a filtered noise burst. */

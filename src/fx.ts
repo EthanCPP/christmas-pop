@@ -132,7 +132,14 @@ export class Fx implements FxApi {
   // --- Event reactions ------------------------------------------------------
 
   private onPopped(e: Extract<GameEvent, { type: 'popped' }>): void {
-    const color = e.objectType === 'bauble' ? baubleColor(e.variant) : '#ffd76a';
+    // Ring and spray colour per type: the bauble's own colour, snow white
+    // for the snowball, gold for everything else.
+    const color =
+      e.objectType === 'bauble'
+        ? baubleColor(e.variant)
+        : e.objectType === 'snowball'
+          ? '#ffffff'
+          : '#ffd76a';
     this.ring(e.x, e.y, e.radius, color);
     // Baubles get their pieces from the shard burst in onPop; everything
     // else gets the generic dot spray.
@@ -621,7 +628,8 @@ function drawSparkle(
   ctx.restore();
 }
 
-// Placeholder toy shapes; real teddy/car/rocket/duck art lands in phase 2.
+// The four presents' toys: teddy, car, rocket, duck. Simple sticker shapes
+// in the same style as the objects themselves.
 function drawToy(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -633,13 +641,82 @@ function drawToy(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
-  const colors = ['#c98850', '#ff4d5e', '#e8e8f0', '#ffc93c'];
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = colors[variant % 4];
-  ctx.fill();
-  ctx.lineWidth = Math.max(2, r * 0.18);
+  const lw = Math.max(2, r * 0.12);
+  ctx.lineWidth = lw;
   ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
+  ctx.lineJoin = 'round';
+  const shape = (fill: string, path: () => void) => {
+    ctx.beginPath();
+    path();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.stroke();
+  };
+  if (variant === 0) {
+    // Teddy.
+    shape('#c98850', () => {
+      ctx.arc(-r * 0.72, -r * 0.72, r * 0.32, 0, Math.PI * 2);
+      ctx.arc(r * 0.72, -r * 0.72, r * 0.32, 0, Math.PI * 2);
+    });
+    shape('#c98850', () => ctx.arc(0, 0, r, 0, Math.PI * 2));
+    shape('#e8c8a0', () => ctx.ellipse(0, r * 0.38, r * 0.42, r * 0.3, 0, 0, Math.PI * 2));
+    ctx.fillStyle = OUTLINE;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(s * r * 0.36, -r * 0.18, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.28, r * 0.13, r * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 1) {
+    // Car.
+    shape('#ff4d5e', () => {
+      ctx.moveTo(-r * 0.6, -r * 0.2);
+      ctx.quadraticCurveTo(-r * 0.55, -r * 0.8, 0, -r * 0.8);
+      ctx.quadraticCurveTo(r * 0.55, -r * 0.8, r * 0.6, -r * 0.2);
+      ctx.closePath();
+    });
+    shape('#bfe9ff', () => ctx.rect(-r * 0.38, -r * 0.62, r * 0.76, r * 0.4));
+    shape('#ff4d5e', () => ctx.rect(-r, -r * 0.2, r * 2, r * 0.7));
+    for (const s of [-1, 1]) {
+      shape('#33204a', () => ctx.arc(s * r * 0.55, r * 0.5, r * 0.28, 0, Math.PI * 2));
+      shape('#c9c9d4', () => ctx.arc(s * r * 0.55, r * 0.5, r * 0.11, 0, Math.PI * 2));
+    }
+  } else if (variant === 2) {
+    // Rocket.
+    shape('#ff8c42', () => {
+      ctx.moveTo(-r * 0.2, r * 0.8);
+      ctx.lineTo(0, r * 1.25);
+      ctx.lineTo(r * 0.2, r * 0.8);
+      ctx.closePath();
+    });
+    for (const s of [-1, 1]) {
+      shape('#ff4d5e', () => {
+        ctx.moveTo(s * r * 0.45, r * 0.2);
+        ctx.lineTo(s * r * 0.85, r * 0.85);
+        ctx.lineTo(s * r * 0.45, r * 0.75);
+        ctx.closePath();
+      });
+    }
+    shape('#ff4d5e', () => {
+      ctx.moveTo(-r * 0.45, -r * 0.5);
+      ctx.lineTo(0, -r * 1.15);
+      ctx.lineTo(r * 0.45, -r * 0.5);
+      ctx.closePath();
+    });
+    shape('#e8e8f0', () => ctx.rect(-r * 0.45, -r * 0.5, r * 0.9, r * 1.3));
+    shape('#4dc9ff', () => ctx.arc(0, -r * 0.05, r * 0.22, 0, Math.PI * 2));
+  } else {
+    // Duck.
+    shape('#ffc93c', () => ctx.ellipse(0, r * 0.2, r, r * 0.72, 0, 0, Math.PI * 2));
+    shape('#ffc93c', () => ctx.arc(r * 0.5, -r * 0.55, r * 0.48, 0, Math.PI * 2));
+    shape('#ff8c42', () => ctx.ellipse(r * 0.95, -r * 0.45, r * 0.28, r * 0.13, 0, 0, Math.PI * 2));
+    shape('#e8b52e', () => ctx.ellipse(-r * 0.2, r * 0.15, r * 0.4, r * 0.25, -0.3, 0, Math.PI * 2));
+    ctx.fillStyle = OUTLINE;
+    ctx.beginPath();
+    ctx.arc(r * 0.55, -r * 0.68, r * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }

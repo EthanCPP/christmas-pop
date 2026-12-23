@@ -2,8 +2,11 @@
 // the main loop never changes.
 import type { ObjectTypeDef } from '../types';
 import { baubleDef } from './bauble';
+import { bellDef } from './bell';
+import { presentDef } from './present';
+import { snowballDef } from './snowball';
 
-const defs: ObjectTypeDef[] = [baubleDef];
+const defs: ObjectTypeDef[] = [baubleDef, presentDef, snowballDef, bellDef];
 
 export const REGISTRY: Record<string, ObjectTypeDef> = Object.fromEntries(
   defs.map((d) => [d.type, d]),
