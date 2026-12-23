@@ -518,3 +518,71 @@ is fine; covering both in one is acceptable — note it here").
   production build OK. Tagged `phase-9-extras-sleigh`.
 - Phase 10: complete. Typecheck clean, 72 unit tests, 40 e2e tests,
   production build OK (70.0 kB JS). Tagged `phase-10-extras-wind-down`.
+
+## Final state (2026-12-23)
+
+### What works
+
+Everything in plan.md, phases 1–10, verified by the checks named per phase
+above:
+
+- Nine poppable object types (bauble, present, snowball, bell, sprout,
+  cracker, gingerbread, star, plus the two-touch snowman and the sliding
+  penguin), each with its own pop behaviour, sound and sticker art; specials
+  appear by weighted chance, never two of the same type back to back.
+- Every touch does something within 50 ms: a hit pops, a miss still gives a
+  sparkle and a soft sound, the hint hand taps for him until he really
+  touches, and the sleigh crossing drops presents without blocking taps.
+- The sky never drops below 6 objects for more than 0.5 s (growers,
+  replacements and a 10-minute stress test across five seeds).
+- 25 pops light the tree → an 8 s party with fireworks, a burst sky and a
+  tune → scene crossfade; three scenes rotate; progress survives rotation.
+- Extras: sprout boost taps, snowman hat-off burst, penguin slide, sleigh
+  presents, and the wind-down moment every third party (20 s of half-speed
+  rise, softer audio, yawning moon) with nothing locked or paused.
+- Offline play via a service worker (production builds, localhost/HTTPS),
+  PWA shell with generated icons, DPR cap 2, sprite/background caches,
+  adaptive particle halving, 400-particle cap, flash-safety rules and
+  `prefers-reduced-motion` support.
+
+### What doesn't (or isn't)
+
+- **True multi-touch is not machine-verified.** The e2e pointer helper
+  dispatches synthetic PointerEvents (the real code path), but Playwright
+  cannot synthesise a genuine held palm or two simultaneous fingers on a
+  real digitiser. Check by hand on the phone.
+- **Offline play needs a secure origin.** Service workers do not run from a
+  plain-HTTP LAN address, so "play on a phone over Wi-Fi" keeps the dev
+  server running; true offline on the phone needs HTTPS or localhost.
+- **The vitest globals workaround is a workaround, not a fix** (see phase 1
+  notes). Revisit after a vitest/vite upgrade.
+- **Audio is synthesised, not sampled.** Sounds are WebAudio tones and
+  noise; timbre is functional, not production quality. The game is fully
+  playable with audio unavailable.
+- **No analytics, accounts or networking of any kind** — by design, listed
+  so nobody hunts for missing telemetry.
+
+### Last passing tag
+
+`phase-10-extras-wind-down` (commit 02a4fc9) — typecheck clean, 72 unit
+tests, 40 e2e tests, production build OK, all run on 2026-12-23.
+
+### What to check by hand (on a real phone)
+
+1. **Two-finger and held-palm tapping** — pop together without one finger
+   blocking the other (synthetic events cannot prove this).
+2. **Feel for a 4-year-old** — touch radius (`CONFIG.touch.radiusMult` 1.3),
+   rise speed and pop brightness: does he understand "tap = fun" within the
+   first minute? Does the hint hand stop when he takes over?
+3. **Sound on a real speaker** — pop ring, bell, bang and the wind-down
+   softening at phone volume; confirm the lowpass ramp is gentle and the
+   game is fine with sound off.
+4. **Smoothness on the real GPU** — a full party with fireworks and the
+   penguin/snowman on screen; the phase-6 tests throttle CPU 4×, but real
+   frame pacing on the device is unmeasured.
+5. **The wind-down moment** — after the third party, does the slower sky and
+   yawning moon read as "time to wind down" to a parent, with the child
+   still tapping happily?
+6. **Rotation mid-party** and **reduced-motion setting** (no screen bounce,
+   no falling snow) from the phone's actual accessibility settings.
+7. **Add to home screen** — fullscreen, icon, and launch behaviour.
