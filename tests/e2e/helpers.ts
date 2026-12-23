@@ -6,6 +6,7 @@ export interface ObjState {
   id: number;
   x: number;
   y: number;
+  r: number;
   gone: boolean;
 }
 
@@ -29,7 +30,7 @@ export interface TestGame {
     bulbPositions: { x: number; y: number }[];
   };
   seed: number;
-  spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean }): ObjState | null;
+  spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean; ignoreSpecialRules?: boolean }): ObjState | null;
   step(n?: number): void;
 }
 

@@ -131,17 +131,19 @@ export class Game {
     return this.colorBag.pop()!;
   }
 
-  /** Spawn an object. Without a type, the weighted mix picks one. */
+  /** Spawn an object. Without a type, the weighted mix picks one.
+   *  ignoreSpecialRules skips the special spawn rules (gingerbread children
+   *  use it: one swipe must not waste the surprise by hitting the cap). */
   spawn(
     type?: string | ObjectTypeDef,
     x?: number,
     y?: number,
-    opts?: { grow?: boolean },
+    opts?: { grow?: boolean; ignoreSpecialRules?: boolean },
   ): GameObject | null {
     const def = typeof type === 'string' ? getDef(type) : (type ?? pickType(this.rng, this));
     const r = this.objectRadius;
     const margin = r * CONFIG.object.edgeMarginFrac;
-    if (def.special && !this.specialAllowed(def)) return null;
+    if (def.special && !opts?.ignoreSpecialRules && !this.specialAllowed(def)) return null;
     const px = x ?? randRange(this.rng, margin, this.width - margin);
     const py = y ?? this.height + r; // rise from the bottom by default
     const obj: GameObject = {
@@ -164,7 +166,8 @@ export class Game {
       data: {},
     };
     this.objects.push(obj);
-    if (def.special) this.lastSpecialType = def.type;
+    if (def.special && !opts?.ignoreSpecialRules) this.lastSpecialType = def.type;
+    this.bus.emit({ type: 'spawned', objectType: def.type, x: px, y: py });
     return obj;
   }
 
@@ -228,8 +231,17 @@ export class Game {
     // Rise, sway, push apart, grow in.
     const riseSpeed = (this.height / CONFIG.object.riseSeconds);
     const swayOmega = (Math.PI * 2) / CONFIG.object.swayPeriod;
+    let updateCtx: PopContext | null = null;
     for (const o of this.objects) {
       if (o.gone) continue;
+      // Self-powered types move first, so a riseFactor of 0 takes effect the
+      // same frame. One context per step, built lazily.
+      const def = getDef(o.type);
+      if (def.update) {
+        if (!updateCtx) updateCtx = this.makePopContext();
+        def.update(updateCtx, o, dt);
+        if (o.gone) continue;
+      }
       o.y -= riseSpeed * o.riseFactor * dt;
       o.x += Math.cos(this.time * swayOmega + o.swayPhase) * cfg.swayAmpFrac * o.r * swayOmega * dt;
       if (o.growScale < 1) {

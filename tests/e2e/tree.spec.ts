@@ -61,16 +61,26 @@ for (const vp of VIEWPORTS) {
     expect(events.filter((e) => e === 'lightLanded').length).toBe(25);
     expect(events).toContain('partyStarted');
 
-    // Popping keeps working during the party.
+    // Popping keeps working during the party: the tap pops the bauble we
+    // just spawned. (The global pop count can also rise on its own — a
+    // wandering sprout replacement pops whatever it touches, by design —
+    // so we check the tapped object by id, not the total.)
     const before = await gameEval(page, (g) => g.state.totalPops);
     const pos = await gameEval(page, (g) => {
       const o = g.spawn('bauble', g.state.width * 0.5, g.state.height * 0.3);
-      return { x: o!.x, y: o!.y };
+      return { x: o!.x, y: o!.y, id: o!.id };
     });
     await pointer(page, 'pointerdown', pos.x, pos.y, 2);
-    await expect
-      .poll(() => gameEval(page, (g) => g.state.totalPops))
-      .toBe(before + 1);
+    await page.waitForFunction(
+      (id) => {
+        const g = (window as any).__game;
+        return !g.state.objects.some((o: any) => o.id === id);
+      },
+      pos.id,
+      { timeout: 2000 },
+    );
+    const after = await gameEval(page, (g) => g.state.totalPops);
+    expect(after).toBeGreaterThanOrEqual(before + 1);
 
     // Rotate mid-party: nothing breaks, the party carries on.
     await page.setViewportSize({ width: vp.h, height: vp.w });

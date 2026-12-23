@@ -105,7 +105,7 @@ export interface GameHook {
   renderer: Renderer;
   seed: number;
   version: number;
-  spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean }): GameObject | null;
+  spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean; ignoreSpecialRules?: boolean }): GameObject | null;
   step(n?: number): void;
 }
 

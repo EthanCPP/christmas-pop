@@ -149,6 +149,31 @@ export const CONFIG = {
     // front and starve the pop sounds.
     tuneLookaheadSeconds: 1.2,
     tuneTickMs: 250,
+    // Cracker bang: a short noise burst plus a square wave falling in pitch.
+    crackerNoiseSeconds: 0.18,
+    crackerNoiseGain: 0.5,
+    crackerSquareFromHz: 330,
+    crackerSquareToHz: 55,
+    crackerSquareSeconds: 0.3,
+    crackerSquareGain: 0.28,
+    // Gingerbread giggle: five quick alternating high chirps.
+    giggleChirps: 5,
+    giggleSpacing: 0.075,
+    giggleChirpSeconds: 0.055,
+    giggleFreqs: [1318.51, 1760.0], // E6, A6
+    giggleGain: 0.16,
+    // Sprout fart: a sawtooth wandering 65-210Hz for 1.6s, its pitch
+    // fluttered by a square wave slowing from 30 to 14Hz, low-passed at
+    // 1200Hz.
+    fartSeconds: 1.6,
+    fartBaseHz: 137.5,
+    fartWanderDepthHz: 72.5, // base ± depth = 65..210
+    fartWanderRateHz: 0.8,
+    fartFlutterFromHz: 30,
+    fartFlutterToHz: 14,
+    fartFlutterDepthHz: 22,
+    fartLowpassHz: 1200,
+    fartGain: 0.3,
   },
   present: {
     paperCount: 14, // confetti pieces of "paper" flying off the box
@@ -158,6 +183,27 @@ export const CONFIG = {
     // px/s at the centre (linear falloff to the edge).
     pushRadiusMult: 2.6,
     pushStrength: 430,
+  },
+  // Sprout: a loose green balloon that farts around the screen for a moment,
+  // popping whatever it touches, then pops itself.
+  sprout: {
+    seconds: 1.6, // floats for this long, then pops itself
+    speedFrac: 0.28, // wander speed, fraction of the short side per second
+    turnEvery: 0.35, // seconds between wander direction changes
+    turnJitter: 1.1, // max radians turned per change
+    puffEvery: 0.1, // seconds between green puffs
+    hitRadiusFrac: 1.0, // contact = (rA + rB) * this fraction
+  },
+  cracker: {
+    radiusMult: 3.0, // pops objects within this × its radius
+    paperCount: 28, // paper confetti pieces
+  },
+  gingerbread: {
+    children: 3, // splits into this many smaller ones
+    childScale: 0.62, // child radius as a fraction of the parent's
+    splitOffsetFrac: 0.55, // children start this × parent radius from centre
+    splitSpeedFrac: 0.55, // fly-apart speed, fraction of short side per second
+    unpoppableSeconds: 0.22, // one swipe cannot waste the surprise
   },
   special: {
     chance: 0.2, // fraction of spawns that are special

@@ -156,6 +156,65 @@ doesn't, the last passing tag, and what to check by hand.
   `tree.resize()`, which relayouts the 25 bulbs; the party keeps running.
   E2E rotates every viewport mid-party and asserts no page errors.
 
+## Phase 4 — the specials
+
+- **Four specials, one registry.** Sprout (wanders and pops what it
+  touches), cracker (huge, bangs, scatters confetti paper), gingerbread
+  (splits into three poppable children), star (pops itself, then chains
+  every poppable object nearest-first). Each is a `src/objects/*.ts`
+  registry entry; `game.ts` and `main.ts` were not touched for any of
+  them beyond the generic hooks below.
+- **Two generic hooks made specials possible.** (1) An optional `update`
+  hook on object types, called by `game.step` before the rise, so the
+  sprout can wander and self-pop without the loop knowing it exists.
+  (2) `SpawnedEvent` on the bus, and a `lastSpecialType` the game tracks,
+  so `pickType` can exclude the special that just appeared (no two
+  identical specials back to back).
+- **Special spawn rules** live in `specialAllowedFor` (game.ts): at
+  least `special.minPopsBefore` (3) pops first, at most
+  `special.maxOnScreen` (2) on screen, 20% chance per untyped spawn, and
+  never the same type twice in a row. Replacements and growers go through
+  `pickType` too, so specials can appear while the sky refills — intended.
+- **Sprout contact pops go through the queue.** The sprout calls
+  `game.queuePop(o, 0)` on anything it touches; `pop()` itself checks
+  `canPop`, so a growing or graced object is never popped early. The
+  sprout never pops itself by contact — only its own timer
+  (`sprout.seconds`) does, via `queuePop`.
+- **Cracker chain is ordered, not simultaneous.** The bang queues
+  `popAllWithin` hits at `CONFIG.pop.chainStagger` offsets; staggered
+  pops fire in insertion order within one step, and the queue is sorted
+  nearest-first, so the crackle reads outward. Unit test pins the exact
+  pop order.
+- **Gingerbread children can't cascade.** Children are flagged `isChild`;
+  popping one emits no grandchildren (`CONFIG.gingerbread.children` of 3
+  is the whole family tree). A 0.22s `poppableAt` grace lets the split
+  read before a tap can land.
+- **Star order test is deterministic.** Eight bobs are placed far enough
+  from the star that no replacement/grower spawns interfere; the expected
+  order is pure distance sort. The min-6 rule is re-verified in a full
+  7×7 world: the star chain never leaves `belowMinFor` over the 0.5s
+  grace at any of the three viewports (e2e).
+- **Tree e2e assertion adjusted (not weakened).** Phase 3's
+  `tree.spec.ts` "popping keeps working during the party" used to assert
+  `totalPops === before + 1` exactly. With phase 4, a replacement can
+  spawn a sprout that contact-pops things on its own, so the global count
+  can legitimately rise by more than one (this made the test flaky —
+  observed 27 expected vs 45 received). The test now waits for the
+  *tapped bauble* to leave `objects` by id and asserts
+  `totalPops >= before + 1`. Same intent, and strictly more precise about
+  which object the tap popped. The phase-1 specs are unaffected: they
+  never reach 3 pops, so specials stay locked.
+- **Test-only spawn escape hatch.** `spawn(type, x, y,
+  {ignoreSpecialRules: true})` exists for the screenshot spec, which
+  places all four specials at once (the on-screen cap is 2). Production
+  code never passes it.
+- **Sounds.** Sprout puffs get a soft fart, the cracker a bang, the
+  gingerbread giggle; routing lives in `audio.ts`, frequencies/gains in
+  `config.ts`.
+- **Screenshots.** `screenshots/phase4-specials.png` (all four specials
+  together) and `screenshots/phase4-sprout-float.png` (a lone sprout
+  mid-wander with green puffs), both checked by eye.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -165,3 +224,7 @@ doesn't, the last passing tag, and what to check by hand.
   production build OK (41.5 kB JS). Tagged `phase-2-objects`.
 - Phase 3: complete. Typecheck clean, 43 unit tests, 19 e2e tests,
   production build OK (48.9 kB JS). Tagged `phase-3-tree-party`.
+  (One phase-3 e2e assertion was later adjusted for phase-4 sprout
+  behaviour — see the phase 4 section.)
+- Phase 4: complete. Typecheck clean, 50 unit tests, 24 e2e tests,
+  production build OK (57.1 kB JS). Tagged `phase-4-specials`.

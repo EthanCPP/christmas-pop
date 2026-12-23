@@ -30,6 +30,7 @@ export class AudioEngine {
       if (e.type === 'popped') this.onPopped(e);
       if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
       if (e.type === 'partyStarted') this.partyTune();
+      if (e.type === 'spawned' && e.objectType === 'sprout') this.fart();
     });
   }
 
@@ -94,6 +95,140 @@ export class AudioEngine {
     // Type-specific layer on top of the shared pop + combo note.
     if (e.objectType === 'bell') this.ring();
     if (e.objectType === 'snowball') this.snowfall();
+    if (e.objectType === 'cracker') this.bang();
+    if (e.objectType === 'gingerbread') this.giggle();
+  }
+
+  /** Sprout fart: a sawtooth wandering in pitch for 1.6s, fluttered by a
+   *  square wave that slows down, low-passed so it reads as a raspberry. */
+  fart(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const A = CONFIG.audio;
+      const dur = A.fartSeconds;
+      const end = t + dur + 0.05;
+      if (!this.claimVoice(end)) return;
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = A.fartBaseHz;
+
+      // Wander: a slow sine LFO moving the pitch around the base.
+      const wander = ctx.createOscillator();
+      wander.type = 'sine';
+      wander.frequency.value = A.fartWanderRateHz;
+      const wanderGain = ctx.createGain();
+      wanderGain.gain.value = A.fartWanderDepthHz;
+      wander.connect(wanderGain);
+      wanderGain.connect(osc.frequency);
+
+      // Flutter: a square LFO slowing from 30Hz to 14Hz over the float.
+      const flutter = ctx.createOscillator();
+      flutter.type = 'square';
+      flutter.frequency.setValueAtTime(A.fartFlutterFromHz, t);
+      flutter.frequency.linearRampToValueAtTime(A.fartFlutterToHz, t + dur);
+      const flutterGain = ctx.createGain();
+      flutterGain.gain.value = A.fartFlutterDepthHz;
+      flutter.connect(flutterGain);
+      flutterGain.connect(osc.frequency);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = A.fartLowpassHz;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(A.fartGain, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(end);
+      wander.start(t);
+      wander.stop(end);
+      flutter.start(t);
+      flutter.stop(end);
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** Cracker: a short noise burst plus a square wave falling in pitch. */
+  bang(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const A = CONFIG.audio;
+      const sqEnd = t + A.crackerSquareSeconds;
+      const end = Math.max(sqEnd, t + A.crackerNoiseSeconds) + 0.05;
+      if (!this.claimVoice(end)) return;
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 1400;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(A.crackerNoiseGain, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + A.crackerNoiseSeconds);
+        src.connect(lp);
+        lp.connect(g);
+        g.connect(this.master);
+        src.start(t);
+        src.stop(t + A.crackerNoiseSeconds + 0.02);
+      }
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(A.crackerSquareFromHz, t);
+      osc.frequency.exponentialRampToValueAtTime(A.crackerSquareToHz, sqEnd);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.0001, t);
+      g2.gain.exponentialRampToValueAtTime(A.crackerSquareGain, t + 0.012);
+      g2.gain.exponentialRampToValueAtTime(0.001, sqEnd);
+      osc.connect(g2);
+      g2.connect(this.master);
+      osc.start(t);
+      osc.stop(end);
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** Gingerbread: five quick alternating high chirps. */
+  giggle(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    try {
+      const A = CONFIG.audio;
+      const n = A.giggleChirps;
+      const end = t + (n - 1) * A.giggleSpacing + A.giggleChirpSeconds + 0.05;
+      if (!this.claimVoice(end)) return;
+      for (let i = 0; i < n; i += 1) {
+        const start = t + i * A.giggleSpacing;
+        const f = A.giggleFreqs[i % A.giggleFreqs.length];
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        // A slight upward chirp.
+        osc.frequency.setValueAtTime(f * 0.85, start);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.2, start + A.giggleChirpSeconds);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(A.giggleGain, start + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, start + A.giggleChirpSeconds);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(start);
+        osc.stop(start + A.giggleChirpSeconds + 0.02);
+      }
+    } catch {
+      this.broken = true;
+    }
   }
 
   /** Bell: sines at 1180Hz and at 2.76x and 5.4x, each quieter, 0.8s fade. */

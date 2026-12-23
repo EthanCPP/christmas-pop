@@ -35,7 +35,12 @@ export interface PopContext {
     popAt(x: number, y: number, radius: number, excludeId?: number): GameObject | null;
     popAllWithin(x: number, y: number, radius: number, excludeId?: number): GameObject[];
     pushNearby(x: number, y: number, radius: number, strength: number): void;
-    spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean }): GameObject | null;
+    spawn(
+      type?: string,
+      x?: number,
+      y?: number,
+      opts?: { grow?: boolean; ignoreSpecialRules?: boolean },
+    ): GameObject | null;
   };
   fx: FxApi;
   emit(event: GameEvent): void;
@@ -67,4 +72,7 @@ export interface ObjectTypeDef {
   // size 2*pad. Used to build cached sprites.
   draw(ctx: CanvasRenderingContext2D, obj: GameObject, pad: number): void;
   onPop(ctx: PopContext, obj: GameObject): void;
+  // Optional per-frame hook, called from the game step before rise and sway
+  // are applied. Used by types that move under their own power (sprout).
+  update?(ctx: PopContext, obj: GameObject, dt: number): void;
 }

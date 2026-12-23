@@ -36,13 +36,21 @@ export type SceneChangedEvent = {
   scene: number;
 };
 
+export type SpawnedEvent = {
+  type: 'spawned';
+  objectType: string;
+  x: number;
+  y: number;
+};
+
 export type GameEvent =
   | PoppedEvent
   | EmptyTapEvent
   | LightLandedEvent
   | PartyStartedEvent
   | PartyEndedEvent
-  | SceneChangedEvent;
+  | SceneChangedEvent
+  | SpawnedEvent;
 
 export type Listener = (event: GameEvent) => void;
 

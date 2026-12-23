@@ -3,10 +3,23 @@
 import type { ObjectTypeDef } from '../types';
 import { baubleDef } from './bauble';
 import { bellDef } from './bell';
+import { crackerDef } from './cracker';
+import { gingerbreadDef } from './gingerbread';
 import { presentDef } from './present';
 import { snowballDef } from './snowball';
+import { sproutDef } from './sprout';
+import { starDef } from './star';
 
-const defs: ObjectTypeDef[] = [baubleDef, presentDef, snowballDef, bellDef];
+const defs: ObjectTypeDef[] = [
+  baubleDef,
+  presentDef,
+  snowballDef,
+  bellDef,
+  sproutDef,
+  crackerDef,
+  gingerbreadDef,
+  starDef,
+];
 
 export const REGISTRY: Record<string, ObjectTypeDef> = Object.fromEntries(
   defs.map((d) => [d.type, d]),
