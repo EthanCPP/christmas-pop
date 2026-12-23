@@ -151,6 +151,9 @@ export class Renderer {
       ctx.restore();
     }
 
+    // Wind-down: the yawning moon takes the sky's moon position.
+    if (this.game.windDownActive) this.drawYawningMoon(ctx, w, h);
+
     // Gentle falling snow (never under prefers-reduced-motion).
     if (this.scene.hasSnow && !this.reducedMotion()) this.snow.draw(ctx);
 
@@ -191,6 +194,55 @@ export class Renderer {
     this.hand.draw(ctx);
 
     ctx.restore();
+  }
+
+  // --- Wind-down (the yawning moon) ------------------------------------------
+
+  /** The calm window's moon: the same anchor and palette as the village
+   *  scene's moon, but asleep on the job — closed eyes, a big yawn, rosy
+   *  cheeks. Sticker style; no text or timers anywhere. */
+  private drawYawningMoon(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    const cfg = CONFIG.windDown;
+    const x = w * cfg.moonXFrac;
+    const y = h * cfg.moonYFrac;
+    const r = Math.min(w, h) * cfg.moonRFrac;
+    // Soft glow and disc, same palette as the background moon.
+    const glow = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 3);
+    glow.addColorStop(0, 'rgba(255,244,200,0.25)');
+    glow.addColorStop(1, 'rgba(255,244,200,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#f6eecb';
+    ctx.fill();
+    // Closed, sleepy eyes: two shallow lid arcs.
+    ctx.strokeStyle = '#6b5a3e';
+    ctx.lineWidth = Math.max(1.5, r * 0.07);
+    ctx.lineCap = 'round';
+    for (const ex of [-0.34, 0.34]) {
+      ctx.beginPath();
+      ctx.arc(x + ex * r, y - 0.06 * r, r * 0.16, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    }
+    // Rosy cheeks.
+    ctx.fillStyle = 'rgba(232,150,130,0.4)';
+    for (const cx of [-0.52, 0.52]) {
+      ctx.beginPath();
+      ctx.arc(x + cx * r, y + 0.16 * r, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // The yawn: a big open oval with a lighter tongue inside.
+    ctx.beginPath();
+    ctx.ellipse(x, y + 0.34 * r, r * 0.22, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#8a6a4a';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x, y + 0.44 * r, r * 0.12, r * 0.12, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#d98878';
+    ctx.fill();
   }
 
   // --- Sleigh (decorative crossing) -----------------------------------------

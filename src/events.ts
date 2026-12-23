@@ -62,6 +62,14 @@ export type SleighDroppedEvent = {
   presents: number; // 0 when the sky was too crowded (sparkles instead)
 };
 
+export type WindDownStartedEvent = {
+  type: 'windDownStarted';
+};
+
+export type WindDownEndedEvent = {
+  type: 'windDownEnded';
+};
+
 export type GameEvent =
   | PoppedEvent
   | EmptyTapEvent
@@ -72,7 +80,9 @@ export type GameEvent =
   | SpawnedEvent
   | SproutBoostedEvent
   | SnowmanHatEvent
-  | SleighDroppedEvent;
+  | SleighDroppedEvent
+  | WindDownStartedEvent
+  | WindDownEndedEvent;
 
 export type Listener = (event: GameEvent) => void;
 

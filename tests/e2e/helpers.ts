@@ -1,6 +1,7 @@
 // Shared helpers for e2e tests. The game exposes window.__game in dev/test
 // builds; these helpers drive it and synthesise pointer events.
 import { expect, type Page } from '@playwright/test';
+import type { EventBus } from '../../src/events';
 
 export interface ObjState {
   id: number;
@@ -23,6 +24,9 @@ export interface TestGame {
     tapAt(x: number, y: number): ObjState | null;
     sleighIn: number;
     sleigh: { active: boolean; x: number; y: number; dir: number };
+    partyCount: number;
+    windDownT: number;
+    bus: EventBus;
   };
   fx: { particleCount: number };
   hand: { active: boolean };

@@ -11,9 +11,12 @@ type WinAudio = Window & {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private filter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private voices = 0;
   private broken = false;
+  // Wind-down window: quieter master and a lowpass for gentler timbres.
+  private soft = false;
 
   constructor(bus: EventBus) {
     // iPhone silent switch: ask for playback audio session where supported.
@@ -39,6 +42,8 @@ export class AudioEngine {
         if (e.presents > 0) this.ring();
         else this.tinkle(e.x, e.y);
       }
+      if (e.type === 'windDownStarted') this.setSoft(true);
+      if (e.type === 'windDownEnded') this.setSoft(false);
     });
   }
 
@@ -62,8 +67,17 @@ export class AudioEngine {
         limiter.attack.value = 0.002;
         limiter.release.value = 0.12;
         this.master = this.ctx.createGain();
-        this.master.gain.value = CONFIG.audio.masterVolume;
-        this.master.connect(limiter);
+        this.master.gain.value =
+          CONFIG.audio.masterVolume * (this.soft ? CONFIG.windDown.softVolume : 1);
+        // Lowpass between master and limiter: wide open normally, pulled
+        // down during the wind-down for gentler timbres.
+        this.filter = this.ctx.createBiquadFilter();
+        this.filter.type = 'lowpass';
+        this.filter.frequency.value = this.soft
+          ? CONFIG.windDown.softCutoffHz
+          : CONFIG.windDown.openCutoffHz;
+        this.master.connect(this.filter);
+        this.filter.connect(limiter);
         limiter.connect(this.ctx.destination);
         // One shared noise buffer.
         const len = Math.floor(this.ctx.sampleRate * 0.5);
@@ -75,6 +89,25 @@ export class AudioEngine {
     } catch {
       this.broken = true;
     }
+  }
+
+  /** Wind-down: quieter master and a lowpass for gentler timbres. Safe to
+   * call before unlock — the flag is applied when the engine is created, and
+   * a broken engine simply never gets here. */
+  private setSoft(on: boolean): void {
+    this.soft = on;
+    if (!this.ctx || !this.master || !this.filter) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(
+      CONFIG.audio.masterVolume * (on ? CONFIG.windDown.softVolume : 1),
+      t,
+      0.15,
+    );
+    this.filter.frequency.setTargetAtTime(
+      on ? CONFIG.windDown.softCutoffHz : CONFIG.windDown.openCutoffHz,
+      t,
+      0.2,
+    );
   }
 
   private canPlay(): boolean {

@@ -437,6 +437,62 @@ is fine; covering both in one is acceptable — note it here").
   bait, asserts three presents and one `presents: 3` event. Screenshots:
   `phase9-sleigh.png`, `phase9-sleigh-drop.png`.
 
+## Phase 10 — the wind-down moment
+
+- **Trigger: every third party, counted in game.ts.** The game already
+  listens for `partyStarted` (to spawn the burst), so the same handler
+  increments `partyCount`; on `partyEnded`, when the count hits a multiple
+  of `CONFIG.windDown.everyParties` (3), `windDownT` is set to
+  `CONFIG.windDown.seconds` (20) and `windDownStarted` is emitted. The
+  countdown runs in `step()` and emits `windDownEnded` exactly once at
+  zero — sim time, so a hidden tab pauses the window like everything
+  else. Nothing is locked, skipped or paused: the sky keeps refilling and
+  every tap keeps popping throughout.
+- **Slower rise.** One multiplier at the single vertical-motion site in
+  `step()`: while active, `riseSpeed` is scaled by `riseMult` (0.5).
+  Sway, push-apart and the edge clamp are untouched.
+- **Softer audio without touching per-sound code.** `audio.ts` gains a
+  `BiquadFilterNode` (lowpass) between the master gain and the limiter,
+  inserted once at init. Opening the window ramps the cutoff from
+  `openCutoffHz` (18 kHz, effectively transparent) to `softCutoffHz`
+  (700 Hz) over 0.4 s via `setTargetAtTime`, and the master gain from 1 to
+  `softVolume` (0.45); closing ramps back. Rules never touch audio — the
+  wind-down events route through the bus like every other sound cue. If
+  audio is unavailable the game is unaffected (the filter lives inside
+  the existing `AudioEngine` null-checks).
+- **Yawning moon.** `drawYawningMoon` in `render.ts` paints the overlay
+  while the window is active: a pale sticker-style disc at
+  (`w * 0.82`, `h * 0.14`), radius `min(w, h) * 0.07` — the same anchor as
+  the village moon — with closed-eye arcs, an open yawn with tongue, rosy
+  cheeks and a soft glow. No text or timer explains it anywhere.
+- **Unit-test design: the "quiet world".** Exact rise measurements run in
+  a world with only `targetCount` filler baubles parked just below the
+  bottom edge (at `h + r`, where real replacements rise from). Two
+  contaminations forced this: (1) a party grid spawns deeply overlapped
+  and, once the 0.3 s grace expires, `pushApart` explodes it apart — a
+  measurement bauble inside the grid gets swept ~80 px down; (2) the
+  post-push-apart edge clamp shoves outer objects inward, chaining
+  neighbours toward the measured one and stealing 0.15 px in one viewport.
+  With fillers off-screen the gap is ≥255 px everywhere, so the asserted
+  `riseMult` law is exact. The trigger path (third party only, duration,
+  `windDownEnded` once, popping still works mid-window) is proven
+  separately through the real party events — nothing weakened, each
+  property just gets a world where it can be measured cleanly.
+- **E2e (`phase10.spec.ts`, one test per viewport).** The three phone
+  viewports explicitly (the config default is Desktop Chrome 1280×720 —
+  `open()` does not set one). Per viewport: two parties emit no window
+  (early-start guard); the third opens it; after 2 s of wall-clock the
+  window is still open (duration guard); the sky is cleared and the moon
+  screenshot taken in portrait; a spawned bauble pops mid-window; and
+  `windDownT` polls back to 0 within 25 s. No page errors in any run.
+- **Screenshot.** `phase10-yawning-moon.png` (390×844): the moon reads
+  clearly at top-right over the cleared sky, above the village scene —
+  checked by eye.
+- **Tests.** `phase10.test.ts` (3): starts only on the third party, lasts
+  ~20 s and keeps popping working; objects rise by exactly `riseMult`
+  during the window and normally outside it; the window recurs only on
+  every third party (6-party sequence).
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -460,3 +516,5 @@ is fine; covering both in one is acceptable — note it here").
   production build OK (64.3 kB JS). Tagged `phase-8-extras-animals`.
 - Phase 9: complete. Typecheck clean, 69 unit tests, 37 e2e tests,
   production build OK. Tagged `phase-9-extras-sleigh`.
+- Phase 10: complete. Typecheck clean, 72 unit tests, 40 e2e tests,
+  production build OK (70.0 kB JS). Tagged `phase-10-extras-wind-down`.

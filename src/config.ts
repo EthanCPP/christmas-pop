@@ -239,6 +239,17 @@ export const CONFIG = {
     dropGraceSeconds: 0.15, // the tap that drops must not pop its own presents
     crowdCap: 28, // at or above this many objects, drops become sparkles only
   },
+  windDown: {
+    everyParties: 3, // a calm window starts after every this-many-th party
+    seconds: 20, // how long the calm window lasts
+    riseMult: 0.5, // objects rise this much slower during the window
+    softVolume: 0.45, // master volume multiplier during the window
+    softCutoffHz: 700, // lowpass cutoff during the window (gentler timbres)
+    openCutoffHz: 18000, // cutoff the rest of the time
+    moonXFrac: 0.82, // yawning moon anchor, fraction of width
+    moonYFrac: 0.14, // ... fraction of height (matches the village moon)
+    moonRFrac: 0.07, // ... radius, fraction of the short side
+  },
   special: {
     chance: 0.2, // fraction of spawns that are special
     maxOnScreen: 2,

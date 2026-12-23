@@ -49,6 +49,16 @@ export class Game {
   sleigh = { active: false, x: 0, y: 0, dir: 1 };
   sleighIn = 0;
 
+  // Wind-down: after every third party a calm window — slower rise, softer
+  // sounds, a yawning moon. Public so tests and the renderer can read it.
+  partyCount = 0;
+  windDownT = 0;
+
+  /** True while the calm wind-down window is running. */
+  get windDownActive(): boolean {
+    return this.windDownT > 0;
+  }
+
   // Spawn timers.
   private replaceTimer = 0;
   private growTimer = 0;
@@ -68,7 +78,17 @@ export class Game {
     this.bus = opts.bus ?? new EventBus();
     this.fx = opts.fx ?? null;
     this.bus.on((e) => {
-      if (e.type === 'partyStarted') this.spawnPartyBurst();
+      if (e.type === 'partyStarted') {
+        this.partyCount += 1;
+        this.spawnPartyBurst();
+      }
+      if (e.type === 'partyEnded' && this.partyCount > 0) {
+        // Every third party is followed by the calm wind-down window.
+        if (this.partyCount % CONFIG.windDown.everyParties === 0) {
+          this.windDownT = CONFIG.windDown.seconds;
+          this.bus.emit({ type: 'windDownStarted' });
+        }
+      }
     });
     this.sleighRng = mulberry32((this.seed ^ 0x5deece66d) >>> 0);
     this.sleighIn = randRange(
@@ -246,8 +266,20 @@ export class Game {
     // The decorative sleigh crossing.
     this.stepSleigh(dt);
 
-    // Rise, sway, push apart, grow in.
-    const riseSpeed = (this.height / CONFIG.object.riseSeconds);
+    // Wind-down countdown: the calm window ends with exactly one event.
+    if (this.windDownT > 0) {
+      this.windDownT -= dt;
+      if (this.windDownT <= 0) {
+        this.windDownT = 0;
+        this.bus.emit({ type: 'windDownEnded' });
+      }
+    }
+
+    // Rise, sway, push apart, grow in. The wind-down slows the rise only —
+    // tapping still works exactly as before.
+    const riseSpeed =
+      (this.height / CONFIG.object.riseSeconds) *
+      (this.windDownActive ? CONFIG.windDown.riseMult : 1);
     const swayOmega = (Math.PI * 2) / CONFIG.object.swayPeriod;
     let updateCtx: PopContext | null = null;
     for (const o of this.objects) {
