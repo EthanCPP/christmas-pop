@@ -43,6 +43,12 @@ export type SpawnedEvent = {
   y: number;
 };
 
+export type SproutLaunchedEvent = {
+  type: 'sproutLaunched';
+  x: number;
+  y: number;
+};
+
 export type SproutBoostedEvent = {
   type: 'sproutBoosted';
   x: number;
@@ -78,6 +84,7 @@ export type GameEvent =
   | PartyEndedEvent
   | SceneChangedEvent
   | SpawnedEvent
+  | SproutLaunchedEvent
   | SproutBoostedEvent
   | SnowmanHatEvent
   | SleighDroppedEvent

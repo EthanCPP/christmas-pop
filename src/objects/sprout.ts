@@ -1,6 +1,7 @@
-// Sprout: a smiley green balloon that farts around the screen for a moment
-// (wandering, puffing, bouncing off the edges), pops whatever it touches and
-// then pops itself. The fart sound comes from the 'spawned' event. Tapping
+// Sprout: a smiley green balloon that rises like anything else. Popping it
+// lets it loose: it farts around the screen for a moment (wandering, puffing,
+// bouncing off the edges), pops whatever it touches and then pops itself.
+// The fart sound comes from the 'sproutLaunched' event. Tapping
 // it in flight gives another fart ('sproutBoosted') and a burst of speed, up
 // to CONFIG.sprout.boosts times; after that a tap pops it like anything else.
 import { CONFIG } from '../config';
@@ -13,6 +14,7 @@ const GREENS = ['#5ecb63', '#4cb854', '#71d977'] as const;
 
 export const sproutDef: ObjectTypeDef = {
   type: 'sprout',
+  looks: 3,
   weight: 1,
   special: true,
   draw(ctx, obj, pad) {
@@ -61,11 +63,12 @@ export const sproutDef: ObjectTypeDef = {
     face(ctx, cx, cy + r * 0.08, r * 0.6);
     highlight(ctx, cx - r * 0.45, cy - r * 0.42, r * 0.18, r * 0.1);
   },
-  // Self-powered: wanders, puffs, bounces off the edges and pops what it
-  // touches. Runs before rise and sway each step.
+  // Self-powered once loose: wanders, puffs, bounces off the edges and pops
+  // what it touches. Runs before rise and sway each step.
   update(ctx, obj, dt) {
     const cfg = CONFIG.sprout;
     const d = obj.data;
+    if (d.flying !== true) return; // still tied up: just rises
     if (typeof d.t !== 'number') {
       d.t = 0;
       d.angle = ctx.rng() * Math.PI * 2;
@@ -144,6 +147,7 @@ export const sproutDef: ObjectTypeDef = {
     const objs = ctx.game.objects;
     for (const o of objs) {
       if (o.gone || o.id === obj.id) continue;
+      if (ctx.time - o.born < CONFIG.spawn.contactGraceSeconds) continue;
       const dist = Math.hypot(o.x - obj.x, o.y - obj.y);
       if (dist <= (obj.r + o.r) * cfg.hitRadiusFrac) ctx.game.queuePop(o, 0);
     }
@@ -152,6 +156,7 @@ export const sproutDef: ObjectTypeDef = {
   // Once they are used up the tap falls through and pops the sprout.
   onTap(ctx, obj) {
     const d = obj.data;
+    if (d.flying !== true) return false; // the first tap pops it loose
     // The tap can land before the first update runs, so the counters are
     // read with a fallback rather than assumed to be initialised.
     const boosts = (d.boosts as number | undefined) ?? 0;
@@ -161,7 +166,14 @@ export const sproutDef: ObjectTypeDef = {
     ctx.emit({ type: 'sproutBoosted', x: obj.x, y: obj.y });
     return true;
   },
-  onPop() {
-    // The pop visuals and sound come from the 'popped' event; nothing extra.
+  onPop(ctx, obj) {
+    if (obj.data.flying === true) return; // flight over
+    // Popped by a tap, a swipe or a chain: the balloon comes loose.
+    const loose = ctx.game.spawn('sprout', obj.x, obj.y, { ignoreSpecialRules: true });
+    if (!loose) return;
+    loose.variant = obj.variant;
+    loose.data.flying = true;
+    loose.poppableAt = ctx.time + CONFIG.sprout.launchGraceSeconds;
+    ctx.emit({ type: 'sproutLaunched', x: obj.x, y: obj.y });
   },
 };

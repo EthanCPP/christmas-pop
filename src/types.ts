@@ -67,6 +67,7 @@ export interface FxApi {
 export interface ObjectTypeDef {
   type: string;
   weight: number; // relative weight inside the common pool
+  looks?: number; // how many variants draw differently; all of them if unset
   special?: boolean; // specials follow their own spawn rules
   // Draw the object centred at (0,0) with the given radius, on a canvas of
   // size 2*pad. Used to build cached sprites.

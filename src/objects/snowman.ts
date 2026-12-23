@@ -17,6 +17,7 @@ function hatOff(obj: GameObject): boolean {
 
 export const snowmanDef: ObjectTypeDef = {
   type: 'snowman',
+  looks: 3,
   weight: 1, // weights only steer the common pool; this is a special
   special: true,
   draw(ctx, obj, pad) {
@@ -145,6 +146,7 @@ export const snowmanDef: ObjectTypeDef = {
       const sp = cfg.burstSpeedFrac * minSide;
       ball.vx = Math.cos(a) * sp;
       ball.vy = Math.sin(a) * sp;
+      ball.poppableAt = ctx.time + cfg.unpoppableSeconds;
     }
   },
 };

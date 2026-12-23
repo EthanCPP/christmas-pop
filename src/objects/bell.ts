@@ -9,6 +9,7 @@ const GOLDS = ['#ffd24a', '#ffc93c', '#ffbf2e'] as const;
 
 export const bellDef: ObjectTypeDef = {
   type: 'bell',
+  looks: 3,
   weight: 1,
   draw(ctx, obj, pad) {
     const r = obj.r;

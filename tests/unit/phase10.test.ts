@@ -50,9 +50,9 @@ function party(bus: EventBus): void {
 
 /**
  * Fill the sky quietly: targetCount baubles just below the bottom edge —
- * exactly where real replacements rise from — so no replacements or
- * on-screen growers can spawn, plus one lone object mid-sky for a clean
- * rise measurement. The fillers stay far below it (half a screen or more)
+ * exactly where real replacements rise from — with the spawn timers parked,
+ * because objects below the edge do not count as being on screen, plus one
+ * lone object mid-sky for a clean rise measurement. The fillers stay far below it (half a screen or more)
  * and share one y, so the push-apart settle can never reach the measured
  * object within the measurement window.
  */
@@ -63,6 +63,7 @@ function quietWorld(w: number, h: number) {
   for (let i = 0; i < game.targetCount; i += 1) {
     game.spawn('bauble', ((i + 0.5) / game.targetCount) * w, h + r);
   }
+  Object.assign(game, { growTimer: -1e9, replaceTimer: -1e9 });
   return world;
 }
 

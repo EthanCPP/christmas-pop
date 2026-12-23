@@ -128,16 +128,23 @@ describe('phase 4: special spawn rules', () => {
 });
 
 describe('phase 4: the sprout', () => {
-  it('floats, puffs, stays on screen, pops what it touches, then pops itself', () => {
+  it('once popped loose: floats, puffs, stays on screen, pops what it touches, then itself', () => {
     for (const [w, h] of VIEWPORTS) {
       const { events, fx, game } = makeWorld(w, h);
       popN(game, CONFIG.special.minPopsBefore);
-      const sprout = game.spawn('sprout', w / 2, h / 2);
-      expect(sprout).not.toBeNull();
-      const r = sprout!.r;
-      // A neighbour right next to it: contact pops on the very first step.
+      const tied = game.spawn('sprout', w / 2, h / 2);
+      expect(tied).not.toBeNull();
+      const r = tied!.r;
+      // Popping it lets it loose; the flying one takes its place.
+      expect(game.popAt(tied!.x, tied!.y, r + 4)).toBe(tied);
+      expect(events.filter((e) => e.type === 'sproutLaunched').length).toBe(1);
+      const sprout = game.objects.find((o) => o.type === 'sprout' && !o.gone);
+      expect(sprout).toBeDefined();
+      // A neighbour right next to it gets popped by contact.
       const neighbour = game.spawn('bauble', w / 2 + r * 0.5, h / 2);
       expect(neighbour).not.toBeNull();
+      // It has been in the sky a while: brand new arrivals are left alone.
+      neighbour!.born -= CONFIG.spawn.contactGraceSeconds;
 
       const x0 = sprout!.x;
       const y0 = sprout!.y;
@@ -158,18 +165,19 @@ describe('phase 4: the sprout', () => {
         expect(sprout!.y).toBeLessThanOrEqual(h - m + slack);
         moved = Math.max(moved, Math.hypot(sprout!.x - x0, sprout!.y - y0));
       }
-      // Contact-pop: the neighbour is gone from the first step.
+      // Contact-pop: the neighbour is gone.
       expect(neighbour!.gone).toBe(true);
       // It actually wandered.
       expect(moved).toBeGreaterThan(10);
       // It puffed green clouds along the way (one per puffEvery seconds).
       expect(fx.calls.puffs.length).toBeGreaterThanOrEqual(10);
-      // Self-pop right at the end of its float, with a popped event.
+      // Self-pop right at the end of its float, with a second popped event
+      // (the first one was the tap that let it loose).
       expect(sprout!.gone).toBe(true);
       expect(steps * dt).toBeGreaterThanOrEqual(CONFIG.sprout.seconds - 0.05);
       expect(steps * dt).toBeLessThanOrEqual(CONFIG.sprout.seconds + 0.1);
       const self = events.filter((e) => e.type === 'popped' && e.objectType === 'sprout');
-      expect(self.length).toBe(1);
+      expect(self.length).toBe(2);
     }
   });
 });

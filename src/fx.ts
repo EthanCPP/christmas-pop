@@ -4,7 +4,7 @@
 import { CONFIG } from './config';
 import type { EventBus, GameEvent } from './events';
 import { baubleColor } from './objects/bauble';
-import { OUTLINE } from './objects/sticker';
+import { OUTLINE, starPath } from './objects/sticker';
 import { randInt, randRange, type RNG } from './rng';
 import type { FxApi } from './types';
 
@@ -90,6 +90,7 @@ export class Fx implements FxApi {
 
   // Particle pool, capped.
   private particles: Particle[] = [];
+  private nextParticle = 0;
   private rings: Ring[] = [];
   private toys: Toy[] = [];
   private splats: Splat[] = [];
@@ -155,25 +156,39 @@ export class Fx implements FxApi {
 
   private onEmptyTap(e: { x: number; y: number }): void {
     // Small star burst plus a ring; the tinkle sound is audio's job.
-    this.ring(e.x, e.y, 14, '#ffffff');
+    this.ring(e.x, e.y, CONFIG.pop.emptyTapRing, '#ffffff');
     this.spawnParticles(e.x, e.y, 7, '#fff7cf', 'star');
   }
 
   // --- FxApi ----------------------------------------------------------------
 
-  ring(x: number, y: number, radius: number, color: string): void {
-    const active = this.rings.filter((r) => r.active).length;
-    if (active >= CONFIG.effectCaps.rings) return;
-    let slot = this.rings.find((r) => !r.active);
-    if (!slot) {
-      if (this.rings.length >= CONFIG.effectCaps.rings) return;
-      slot = { active: false, x: 0, y: 0, r0: 0, r1: 0, life: 0, maxLife: 1, color: '#fff' };
-      this.rings.push(slot);
+  /** A slot for a new effect. When the list is full the one closest to
+   *  finished gives up its place, so the newest pop never goes without. */
+  private claim<T extends { active: boolean }>(
+    list: T[],
+    cap: number,
+    make: () => T,
+    left: (item: T) => number,
+  ): T {
+    let slot = list.find((s) => !s.active);
+    if (!slot && list.length < cap) {
+      slot = make();
+      list.push(slot);
     }
+    return slot ?? list.reduce((a, b) => (left(b) < left(a) ? b : a));
+  }
+
+  ring(x: number, y: number, radius: number, color: string): void {
+    const slot = this.claim(
+      this.rings,
+      CONFIG.effectCaps.rings,
+      () => ({ active: false, x: 0, y: 0, r0: 0, r1: 0, life: 0, maxLife: 1, color: '#fff' }),
+      (r) => r.life,
+    );
     slot.active = true;
     slot.x = x;
     slot.y = y;
-    slot.r0 = radius * 0.5;
+    slot.r0 = radius * CONFIG.pop.ringStart;
     slot.r1 = radius * CONFIG.pop.ringGrow;
     slot.maxLife = CONFIG.pop.ringDuration;
     slot.life = slot.maxLife;
@@ -207,18 +222,16 @@ export class Fx implements FxApi {
   }
 
   toyJump(x: number, y: number, radius: number, variant: number): void {
-    const active = this.toys.filter((t) => t.active).length;
-    if (active >= CONFIG.effectCaps.toys) return;
-    let slot = this.toys.find((t) => !t.active);
-    if (!slot) {
-      if (this.toys.length >= CONFIG.effectCaps.toys) return;
-      slot = { active: false, x: 0, y: 0, vx: 0, vy: 0, r: 10, variant: 0, bounced: false, rot: 0, vrot: 0 };
-      this.toys.push(slot);
-    }
+    const slot = this.claim(
+      this.toys,
+      CONFIG.effectCaps.toys,
+      () => ({ active: false, x: 0, y: 0, vx: 0, vy: 0, r: 10, variant: 0, bounced: false, rot: 0, vrot: 0 }),
+      (t) => (t.bounced ? 0 : 1) * this.height - t.y, // lowest and already bounced goes first
+    );
     slot.active = true;
     slot.x = x;
     slot.y = y;
-    slot.r = radius * 0.55;
+    slot.r = radius * CONFIG.present.toyScale;
     slot.variant = variant % 4;
     slot.vx = randRange(this.rng, -60, 60);
     slot.vy = -randRange(this.rng, 320, 460);
@@ -228,14 +241,12 @@ export class Fx implements FxApi {
   }
 
   splat(x: number, y: number, radius: number): void {
-    const active = this.splats.filter((s) => s.active).length;
-    if (active >= CONFIG.effectCaps.splats) return;
-    let slot = this.splats.find((s) => !s.active);
-    if (!slot) {
-      if (this.splats.length >= CONFIG.effectCaps.splats) return;
-      slot = { active: false, x: 0, y: 0, r: 10, life: 0 };
-      this.splats.push(slot);
-    }
+    const slot = this.claim(
+      this.splats,
+      CONFIG.effectCaps.splats,
+      () => ({ active: false, x: 0, y: 0, r: 10, life: 0 }),
+      (s) => s.life,
+    );
     slot.active = true;
     slot.x = x;
     slot.y = y;
@@ -268,14 +279,12 @@ export class Fx implements FxApi {
   confetti(x: number, y: number, count: number): void {
     const colors = ['#ff4d5e', '#ffc93c', '#3ddc84', '#4dc9ff', '#b06bff', '#ff8c42'];
     for (let i = 0; i < count; i += 1) {
-      const active = this.confettiParts.filter((c) => c.active).length;
-      if (active >= CONFIG.effectCaps.confetti) return;
-      let slot = this.confettiParts.find((c) => !c.active);
-      if (!slot) {
-        if (this.confettiParts.length >= CONFIG.effectCaps.confetti) return;
-        slot = this.makeParticle('confetti');
-        this.confettiParts.push(slot);
-      }
+      const slot = this.claim(
+        this.confettiParts,
+        CONFIG.effectCaps.confetti,
+        () => this.makeParticle('confetti'),
+        (c) => c.life / c.maxLife,
+      );
       slot.active = true;
       slot.x = x;
       slot.y = y;
@@ -307,7 +316,12 @@ export class Fx implements FxApi {
     slot.y = y;
     slot.life = 0.9;
     slot.color = colors[randInt(this.rng, 0, colors.length - 1)];
-    this.spawnParticles(x, y, 16, slot.color, 'sparkle');
+    this.spawnParticles(x, y, CONFIG.tree.fireworkStars, slot.color, 'star', {
+      size: CONFIG.tree.fireworkSize,
+      speed: CONFIG.tree.fireworkSpeed,
+      life: CONFIG.tree.fireworkLife,
+      colors: [slot.color, slot.color, '#fff3b0'],
+    });
   }
 
   /** A glowing light travels from (x0,y0) to the tree; onArrive fires on landing. */
@@ -344,6 +358,15 @@ export class Fx implements FxApi {
     };
   }
 
+  /** Round and round the pool: a full pool gives up its oldest particle, so
+   *  a busy screen never swallows the newest burst. */
+  private takeParticle(): Particle {
+    // Refill first, in case something has emptied the pool.
+    if (this.particles.length < CONFIG.particleCap) this.particles.push(this.makeParticle('dot'));
+    this.nextParticle = (this.nextParticle + 1) % this.particles.length;
+    return this.particles[this.nextParticle];
+  }
+
   private spawnParticles(
     x: number,
     y: number,
@@ -351,7 +374,7 @@ export class Fx implements FxApi {
     color: string,
     kind: Particle['kind'],
     opts?: {
-      size?: number | readonly [number, number];
+      size?: readonly [number, number];
       speed?: readonly [number, number];
       life?: readonly [number, number];
       colors?: string[];
@@ -360,12 +383,11 @@ export class Fx implements FxApi {
     const n = Math.round(count * this.particleMult);
     const speed = opts?.speed ?? CONFIG.pop.particleSpeed;
     const life = opts?.life ?? CONFIG.pop.particleLife;
-    const size = opts?.size;
+    const size =
+      opts?.size ??
+      (kind === 'sparkle' || kind === 'star' ? CONFIG.pop.sparkleSize : CONFIG.pop.particleSize);
     for (let i = 0; i < n; i += 1) {
-      const active = this.particles.filter((p) => p.active).length;
-      if (active >= CONFIG.particleCap) return;
-      let slot = this.particles.find((p) => !p.active);
-      if (!slot) return; // pool exhausted (should not happen; cap guards)
+      const slot = this.takeParticle();
       slot.active = true;
       slot.kind = kind;
       slot.x = x;
@@ -374,8 +396,7 @@ export class Fx implements FxApi {
       const sp = randRange(this.rng, speed[0], speed[1]);
       slot.vx = Math.cos(a) * sp;
       slot.vy = Math.sin(a) * sp;
-      slot.size =
-        typeof size === 'number' ? size : randRange(this.rng, size ? size[0] : 3, size ? size[1] : 7);
+      slot.size = randRange(this.rng, size[0], size[1]);
       slot.color = opts?.colors ? opts.colors[randInt(this.rng, 0, opts.colors.length - 1)] : color;
       slot.life = slot.maxLife = randRange(this.rng, life[0], life[1]);
       // Shards ignore gravity so their travel distance stays predictable.
@@ -485,6 +506,21 @@ export class Fx implements FxApi {
   // --- drawing --------------------------------------------------------------
 
   draw(ctx: CanvasRenderingContext2D): void {
+    // The soft glow behind each firework burst.
+    for (const f of this.fireworkBursts) {
+      if (!f.active) continue;
+      const k = f.life / 0.9;
+      const rad = CONFIG.tree.fireworkGlowPx * (1.3 - 0.6 * k);
+      const glow = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
+      glow.addColorStop(0, f.color);
+      glow.addColorStop(1, `${f.color}00`);
+      ctx.globalAlpha = 0.45 * k;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     // Rings.
     for (const r of this.rings) {
       if (!r.active) continue;
@@ -558,8 +594,12 @@ export class Fx implements FxApi {
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-      } else if (p.kind === 'sparkle' || p.kind === 'star') {
-        drawSparkle(ctx, p.x, p.y, p.size * (0.6 + k * 0.8), p.rot, p.color);
+      } else if (p.kind === 'star') {
+        starPath(ctx, p.x, p.y, p.size * (0.6 + k * 0.6), p.size * (0.27 + k * 0.27), 5, p.rot);
+        ctx.fill();
+      } else if (p.kind === 'sparkle') {
+        starPath(ctx, p.x, p.y, p.size * (0.6 + k * 0.8), p.size * (0.2 + k * 0.28), 4, p.rot);
+        ctx.fill();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (0.4 + k * 0.6), 0, Math.PI * 2);
@@ -576,15 +616,16 @@ export class Fx implements FxApi {
       const my = Math.min(l.y0, l.y1) - 120;
       const x = (1 - t) * (1 - t) * l.x0 + 2 * (1 - t) * t * mx + t * t * l.x1;
       const y = (1 - t) * (1 - t) * l.y0 + 2 * (1 - t) * t * my + t * t * l.y1;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, 14);
+      const rad = CONFIG.tree.lightGlowPx;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, rad);
       glow.addColorStop(0, 'rgba(255,240,170,0.95)');
       glow.addColorStop(1, 'rgba(255,240,170,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.arc(x, y, rad * 0.3, 0, Math.PI * 2);
       ctx.fillStyle = '#fffbe8';
       ctx.fill();
     }
@@ -593,39 +634,6 @@ export class Fx implements FxApi {
   get particleCount(): number {
     return this.particles.filter((p) => p.active).length;
   }
-}
-
-function drawSparkle(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  rot: number,
-  color: string,
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i * Math.PI) / 2;
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(
-      Math.cos(a + 0.3) * size * 0.4,
-      Math.sin(a + 0.3) * size * 0.4,
-      Math.cos(a) * size,
-      Math.sin(a) * size,
-    );
-    ctx.quadraticCurveTo(
-      Math.cos(a - 0.3) * size * 0.4,
-      Math.sin(a - 0.3) * size * 0.4,
-      0,
-      0,
-    );
-  }
-  ctx.fill();
-  ctx.restore();
 }
 
 // The four presents' toys: teddy, car, rocket, duck. Simple sticker shapes

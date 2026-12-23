@@ -6,7 +6,9 @@
 // same-origin GET. Offline, the cache answers everything; an offline reload
 // that is not cached falls back to the cached index.html.
 
-const CACHE = 'christmas-pop-v1';
+// Raise the number with every release: an installed phone keeps playing its
+// cached copy until this file changes.
+const CACHE = 'christmas-pop-v2';
 
 const PRECACHE = [
   '/',

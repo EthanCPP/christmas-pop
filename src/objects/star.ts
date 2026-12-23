@@ -7,6 +7,7 @@ import { OUTLINE, darken, face, highlight, outlineWidth, starPath } from './stic
 
 export const starDef: ObjectTypeDef = {
   type: 'star',
+  looks: 1,
   weight: 1,
   special: true,
   draw(ctx, obj, pad) {
@@ -38,7 +39,9 @@ export const starDef: ObjectTypeDef = {
     // Everything visible, nearest first, staggered so the chain ripples.
     const g = ctx.game;
     const reach = Math.hypot(g.width, g.height);
-    const hits = g.popAllWithin(obj.x, obj.y, reach, obj.id);
+    const hits = g
+      .popAllWithin(obj.x, obj.y, reach, obj.id)
+      .filter((o) => o.y - o.r < g.height && o.y + o.r > 0);
     hits.forEach((o, i) => g.queuePop(o, CONFIG.pop.chainStagger * (i + 1)));
   },
 };

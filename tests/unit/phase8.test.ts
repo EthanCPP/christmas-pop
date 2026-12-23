@@ -90,13 +90,16 @@ describe('phase 8: snowman and penguin', () => {
       const minSide = Math.min(w, h);
       const sp = CONFIG.snowman.burstSpeedFrac * minSide;
       for (const b of balls) {
-        expect(game.canPop(b)).toBe(true);
+        // The tap that burst him cannot also eat the surprise.
+        expect(game.canPop(b)).toBe(false);
         const dist = Math.hypot(b.x - w / 2, b.y - h / 2);
         expect(dist).toBeCloseTo(s.r * CONFIG.snowman.burstOffsetFrac, 0);
         expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(sp, 0);
       }
 
-      // And the snowballs behave like poppable objects: a tap pops one.
+      // And after a moment they behave like poppable objects: a tap pops one.
+      for (let t = 0; t < CONFIG.snowman.unpoppableSeconds; t += dt) game.step(dt);
+      for (const b of balls) expect(game.canPop(b)).toBe(true);
       const target = balls[0];
       expect(game.tapAt(target.x, target.y)?.type).toBe('snowball');
       expect(target.gone).toBe(true);
@@ -111,6 +114,8 @@ describe('phase 8: snowman and penguin', () => {
     for (const [w, h] of VIEWPORTS) {
       const { events, game, sparkles } = makeWorld(w, h);
       const dt = 1 / 60;
+      // No replacements: a bell among them would shove the penguin about.
+      Object.assign(game, { growTimer: -1e9, replaceTimer: -1e9 });
       const p = game.spawn('penguin', w / 2, h * 0.5, { ignoreSpecialRules: true })!;
       expect(p).not.toBeNull();
 

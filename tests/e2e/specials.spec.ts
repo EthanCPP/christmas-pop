@@ -32,7 +32,7 @@ function noLongerAlive(id: number): boolean {
   return !g.state.objects.some((o: any) => o.id === id);
 }
 
-test('a sprout floats, pops its neighbour and pops itself', async ({ page }) => {
+test('a popped sprout flies off, pops its neighbour and pops itself', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.setViewportSize({ width: 390, height: 844 });
@@ -44,7 +44,10 @@ test('a sprout floats, pops its neighbour and pops itself', async ({ page }) => 
   const ids = await gameEval(page, (g) => {
     const s = g.spawn('sprout', g.state.width / 2, g.state.height / 2);
     const b = g.spawn('bauble', g.state.width / 2 + s!.r * 0.5, g.state.height / 2);
-    return { sprout: s!.id, bauble: b!.id };
+    // He pops it: the tied-up sprout is replaced by the loose, flying one.
+    g.state.tapAt(s!.x, s!.y);
+    const loose = g.state.objects.find((o) => o.data.flying === true);
+    return { sprout: loose!.id, bauble: b!.id };
   });
 
   // Contact pops the neighbour within a few frames.
@@ -146,7 +149,8 @@ test('phase 4 screenshots: the four specials and a floating sprout', async ({ pa
   await gameEval(page, (g) => {
     const st = g.state;
     st.objects.length = 0;
-    g.spawn('sprout', st.width * 0.5, st.height * 0.45, { ignoreSpecialRules: true });
+    const s = g.spawn('sprout', st.width * 0.5, st.height * 0.45, { ignoreSpecialRules: true });
+    st.tapAt(s!.x, s!.y);
   });
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'screenshots/phase4-sprout-float.png' });

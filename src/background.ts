@@ -256,7 +256,7 @@ function drawClouds(ctx: CanvasRenderingContext2D, w: number, h: number, rng: RN
 // and loop stay clearly visible against the whole sky.
 const snowyNight: Scene = {
   id: 'snowy-night',
-  skyTop: '#17235a',
+  skyTop: '#233584',
   skyMid: '#3a51a8',
   skyBottom: '#8f9be0',
   treeColor: '#2e7d4f',
@@ -290,9 +290,10 @@ const snowyNight: Scene = {
 // Scene 1: the North Pole — northern lights over an ice field, pink tree.
 const northPole: Scene = {
   id: 'north-pole',
-  skyTop: '#0b1e46',
-  skyMid: '#173a6e',
-  skyBottom: '#6d92cf',
+  // Light enough for the dark object outlines to show.
+  skyTop: '#1a3a78',
+  skyMid: '#2c5f9f',
+  skyBottom: '#7fa3da',
   treeColor: '#dd7aa2',
   hasSnow: true,
   drawStatic(ctx, w, h, rng) {
@@ -312,9 +313,10 @@ const northPole: Scene = {
 // falling snow is for the two snowy scenes.
 const starryPurple: Scene = {
   id: 'starry-purple',
-  skyTop: '#241246',
-  skyMid: '#43277a',
-  skyBottom: '#8a68c8',
+  // Light enough for the dark object outlines to show.
+  skyTop: '#45318c',
+  skyMid: '#6549ae',
+  skyBottom: '#9c80d6',
   treeColor: '#3f6fce',
   hasSnow: false,
   drawStatic(ctx, w, h, rng) {
@@ -333,12 +335,21 @@ const starryPurple: Scene = {
 export const SCENES: Scene[] = [snowyNight, northPole, starryPurple];
 
 /** Paint a scene to an offscreen canvas, once per resize. */
-export function paintBackground(w: number, h: number, scene: Scene, seed: number): HTMLCanvasElement {
+export function paintBackground(
+  w: number,
+  h: number,
+  scene: Scene,
+  seed: number,
+  scale = 1,
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w));
-  canvas.height = Math.max(1, Math.round(h));
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext('2d');
-  if (ctx) scene.drawStatic(ctx, w, h, mulberryish(seed));
+  if (ctx) {
+    ctx.scale(scale, scale);
+    scene.drawStatic(ctx, w, h, mulberryish(seed));
+  }
   return canvas;
 }
 

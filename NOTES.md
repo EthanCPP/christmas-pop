@@ -586,3 +586,38 @@ tests, 40 e2e tests, production build OK, all run on 2026-12-23.
 6. **Rotation mid-party** and **reduced-motion setting** (no screen bounce,
    no falling snow) from the phone's actual accessibility settings.
 7. **Add to home screen** — fullscreen, icon, and launch behaviour.
+
+## Gameplay review (2026-12-23)
+
+A review of how the game plays, not of how it was built. Where this section
+and an earlier one disagree, this one is right.
+
+- **Sprout** — no longer leaves on its own. It rises like the others, and
+  popping it lets it loose to fart around. Boosts work as before. The fart
+  sound follows the new `sproutLaunched` event, not `spawned`.
+- **Never fewer than 6** — now counts objects he can see and pop. Objects
+  still below the screen or barely grown in do not count.
+- **Party** — objects appear in the emptiest spots above the tree, instead
+  of in a grid. How many depends on the screen size.
+- **Contact pops** — the sprout and penguin leave objects alone for their
+  first 0.4s (`spawn.contactGraceSeconds`).
+- **Overlap bound (Step 1b)** — it did not hold at the screen edges. The edge
+  clamp and the kicks now run before the correction, not after it.
+- **Touch** — a finger must travel `touch.swipeSlopPx` before it swipes, so a
+  wobbly tap stays a tap. Dragging over empty sky sparkles at a set pace.
+- **Hint hand** — new glove drawing, hovers and lunges, pauses between
+  demonstrations, and never uses up a special.
+- **Sleigh** — its presents fall, and leave through the bottom.
+- **Full effect lists** — the newest effect replaces the oldest one. Before,
+  the newest was dropped.
+- **Drawing** — sprites and backgrounds are painted at device resolution, and
+  the scene crossfade runs the right way round.
+- **Audio** — sounds made while the phone is still starting audio are held
+  briefly. Audio sleeps while the app is hidden, and also wakes from the
+  iPhone's `interrupted` state.
+- **Releases** — raise the cache number in `public/sw.js` every time, or
+  installed phones keep playing the old version.
+
+New tests: `tests/unit/gameplay.test.ts`, `tests/unit/audio.test.ts` and
+`tests/e2e/gameplay.spec.ts`. The pictures in `screenshots/` are from before
+this review; `npm run test:e2e` redraws them.

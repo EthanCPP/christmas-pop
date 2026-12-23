@@ -56,10 +56,16 @@ describe('phase 7: tapping a flying sprout', () => {
     for (const [w, h] of VIEWPORTS) {
       const { events, game } = makeWorld(w, h);
       popN(game, CONFIG.special.minPopsBefore);
-      const sprout = game.spawn('sprout', w / 2, h / 2);
-      expect(sprout).not.toBeNull();
-      const s = sprout!;
+      const tied = game.spawn('sprout', w / 2, h / 2)!;
+      expect(tied).not.toBeNull();
       const dt = 1 / 60;
+      // The first pop lets it loose. Wait out the launch grace, during which
+      // the same touch cannot also hit the flying one.
+      expect(game.popAt(tied.x, tied.y, tied.r + 4)).toBe(tied);
+      const s = game.objects.find((o) => o.type === 'sprout' && !o.gone)!;
+      for (let t = 0; t < CONFIG.sprout.launchGraceSeconds; t += dt) game.step(dt);
+      const launched = count(events, 'popped', 'sprout');
+      expect(launched).toBe(1);
 
       // The wander speed before any tap. The step ends with push-apart
       // damping the velocity, but the same factor applies to every reading.
@@ -73,7 +79,7 @@ describe('phase 7: tapping a flying sprout', () => {
         expect(s.gone).toBe(false);
         expect(s.data.boosts).toBe(i);
         expect(count(events, 'sproutBoosted')).toBe(i);
-        expect(count(events, 'popped', 'sprout')).toBe(0);
+        expect(count(events, 'popped', 'sprout')).toBe(launched);
       }
 
       // The boost is real: the sprout moves faster while it lasts.
@@ -82,7 +88,7 @@ describe('phase 7: tapping a flying sprout', () => {
       expect(boostedSpeed / baseSpeed).toBeGreaterThan(1.4);
       expect(boostedSpeed / baseSpeed).toBeLessThan(2.2);
 
-      // ...and it wears off after boostSeconds. (34 steps total is well
+      // ...and it wears off after boostSeconds. (48 steps total is well
       // inside the sprout's 1.6s float, so it cannot pop itself here.)
       for (let i = 0; i < Math.ceil(CONFIG.sprout.boostSeconds / dt) + 1; i += 1) {
         game.step(dt);
@@ -100,7 +106,7 @@ describe('phase 7: tapping a flying sprout', () => {
       expect(s.gone).toBe(true);
       expect(s.data.boosts).toBe(3);
       expect(count(events, 'sproutBoosted')).toBe(3);
-      expect(count(events, 'popped', 'sprout')).toBe(1);
+      expect(count(events, 'popped', 'sprout')).toBe(launched + 1);
     }
   });
 });

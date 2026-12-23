@@ -1,6 +1,12 @@
 // The rules layer. Pure logic — no DOM, no drawing, no audio. Emits events;
 // audio, particles and tree listen elsewhere.
-import { CONFIG, objectRadius, targetObjectCount, touchRadius } from './config';
+import {
+  CONFIG,
+  objectRadius,
+  partyObjectCount,
+  targetObjectCount,
+  touchRadius,
+} from './config';
 import { EventBus } from './events';
 import { getDef, commonDefs, specialDefs } from './objects/registry';
 import { mulberry32, pick, randInt, randRange, type RNG } from './rng';
@@ -53,6 +59,7 @@ export class Game {
   // sounds, a yawning moon. Public so tests and the renderer can read it.
   partyCount = 0;
   windDownT = 0;
+  private partyOn = false;
 
   /** True while the calm wind-down window is running. */
   get windDownActive(): boolean {
@@ -80,8 +87,10 @@ export class Game {
     this.bus.on((e) => {
       if (e.type === 'partyStarted') {
         this.partyCount += 1;
+        this.partyOn = true;
         this.spawnPartyBurst();
       }
+      if (e.type === 'partyEnded') this.partyOn = false;
       if (e.type === 'partyEnded' && this.partyCount > 0) {
         // Every third party is followed by the calm wind-down window.
         if (this.partyCount % CONFIG.windDown.everyParties === 0) {
@@ -99,33 +108,24 @@ export class Game {
     if (opts.fill !== false) this.fillScreen();
   }
 
-  /** The party fills the sky up to partyObjects objects, spread over a grid
-   *  in the top half so they never pile up on the tree. Popping keeps going
-   *  as normal throughout. */
+  /** The party brings the sky up to partyObjects objects. As many as fit
+   *  without piling up grow in at the emptiest spots; the rest queue below
+   *  the screen and rise in behind them. Popping goes on as normal. */
   private spawnPartyBurst(): void {
     const alive = this.objects.filter((o) => !o.gone).length;
-    const n = Math.max(0, CONFIG.tree.partyObjects - alive);
-    if (n === 0) return;
+    const n = CONFIG.tree.partyObjects - alive;
+    const room = partyObjectCount(this.width, this.height) - this.onScreen().length;
     const r = this.objectRadius;
-    const margin = r * CONFIG.object.edgeMarginFrac;
-    const cols = 6;
-    const rows = Math.ceil(n / cols);
     for (let i = 0; i < n; i += 1) {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const x =
-        margin + ((col + 0.5) / cols) * (this.width - 2 * margin) +
-        randRange(this.rng, -r * 0.25, r * 0.25);
-      const y =
-        this.height * 0.1 + ((row + 0.5) / rows) * (this.height * 0.42) +
-        randRange(this.rng, -r * 0.25, r * 0.25);
-      this.spawn(
-        undefined,
-        Math.min(Math.max(x, margin), this.width - margin),
-        Math.min(Math.max(y, r), this.height * 0.58),
-        { grow: true },
-      );
+      if (i < room) this.spawnGrowing();
+      else this.spawnRising(this.height + r * (1 + (i - room) * 0.7));
     }
+  }
+
+  /** Objects whose centre is on the screen. Those still on their way up from
+   *  below do not count: he cannot see them, let alone pop them. */
+  private onScreen(): GameObject[] {
+    return this.objects.filter((o) => !o.gone && o.y >= 0 && o.y <= this.height);
   }
 
   get objectRadius(): number {
@@ -145,9 +145,9 @@ export class Game {
   private fillScreen(): void {
     const n = this.targetCount;
     const r = this.objectRadius;
-    const m = r * CONFIG.object.edgeMarginFrac;
     for (let i = 0; i < n; i += 1) {
-      this.spawn(pickType(this.rng, this), randRange(this.rng, m, this.width - m), randRange(this.rng, r, this.height - r));
+      const spot = this.emptiestSpot(r, this.height - r);
+      this.spawn(undefined, spot.x, spot.y);
     }
   }
 
@@ -224,15 +224,21 @@ export class Game {
 
   /** Resize keeps all progress: objects stay, bounds update. */
   resize(width: number, height: number): void {
+    const kx = width / this.width;
+    const ky = height / this.height;
+    const oldR = this.objectRadius;
     this.width = width;
     this.height = height;
-    const r = this.objectRadius;
-    const m = r * CONFIG.object.edgeMarginFrac;
+    const kr = this.objectRadius / oldR;
     for (const o of this.objects) {
-      o.r = r;
-      o.x = Math.min(Math.max(o.x, m), width - m);
-      if (o.y > height + r * 2) o.y = height + r;
+      // Scale, so the sky stays evenly filled and small ones stay small.
+      o.r *= kr;
+      const m = o.r * CONFIG.object.edgeMarginFrac;
+      o.x = Math.min(Math.max(o.x * kx, m), width - m);
+      o.y *= ky;
     }
+    this.sleigh.x *= kx;
+    this.sleigh.y *= ky;
   }
 
   // --- Stepping -----------------------------------------------------------
@@ -242,8 +248,7 @@ export class Game {
     const cfg = CONFIG.object;
 
     // Grow on-screen replacements when below the minimum.
-    const alive = this.objects.filter((o) => !o.gone);
-    if (alive.length < CONFIG.spawn.minVisible) {
+    if (this.onScreen().filter(bigEnough).length < CONFIG.spawn.minVisible) {
       this.belowMinTime += dt;
       this.growTimer += dt;
       while (this.growTimer >= CONFIG.spawn.growInterval) {
@@ -259,8 +264,14 @@ export class Game {
     this.replaceTimer += dt;
     while (this.replaceTimer >= CONFIG.spawn.replaceInterval) {
       this.replaceTimer -= CONFIG.spawn.replaceInterval;
-      const count = this.objects.filter((o) => !o.gone).length;
-      if (count < this.targetCount) this.spawn();
+      const count = this.onScreen().length;
+      if (this.partyOn) {
+        // Party top-ups appear in the sky, so the dancing tree stays in view.
+        if (count < partyObjectCount(this.width, this.height)) this.spawnGrowing();
+      } else if (count < this.targetCount) {
+        const rising = this.objects.filter((o) => !o.gone && o.y > this.height).length;
+        if (rising < CONFIG.spawn.maxRising) this.spawnRising(this.height + this.objectRadius);
+      }
     }
 
     // The decorative sleigh crossing.
@@ -299,16 +310,10 @@ export class Game {
       }
       // Escaping off the top has no consequence: just remove and replace.
       if (o.y < -o.r * 1.6) o.gone = true;
+      // Santa's presents fall instead, and leave through the bottom.
+      if (o.riseFactor < 0 && o.y > this.height + o.r) o.gone = true;
     }
     this.pushApart(dt);
-    // Keep the full width on screen after push-apart has had its say.
-    const edge = CONFIG.object.edgeMarginFrac;
-    for (const o of this.objects) {
-      if (o.gone) continue;
-      const m = o.r * edge * o.growScale;
-      if (o.x < m) o.x = m;
-      if (o.x > this.width - m) o.x = this.width - m;
-    }
 
     // Process queued chain pops.
     if (this.queuedPops.length > 0) {
@@ -323,27 +328,44 @@ export class Game {
     this.objects = this.objects.filter((o) => !o.gone);
   }
 
-  /** Spawn an on-screen grower at the emptiest of 9 random positions. */
+  /** Spawn an on-screen grower in the emptiest spot. */
   private spawnGrowing(): GameObject | null {
-    const r = this.objectRadius;
-    const margin = r * CONFIG.object.edgeMarginFrac;
-    let best: { x: number; y: number; score: number } | null = null;
+    const margin = this.objectRadius * CONFIG.object.edgeMarginFrac;
+    // Prefer open sky: stay off the bottom, where the tree stands.
+    const zone = this.partyOn ? CONFIG.tree.partyZoneFrac : CONFIG.spawn.treeZoneFrac;
+    const spot = this.emptiestSpot(margin, this.height * zone);
+    return this.spawn(undefined, spot.x, spot.y, { grow: true });
+  }
+
+  /** A replacement from below, starting at height y in the emptiest column. */
+  private spawnRising(y: number): GameObject | null {
+    return this.spawn(undefined, this.emptiestSpot(y, y).x, y);
+  }
+
+  /** The emptiest of a few random positions between two heights. */
+  private emptiestSpot(yMin: number, yMax: number): { x: number; y: number } {
+    const margin = this.objectRadius * CONFIG.object.edgeMarginFrac;
+    let best = { x: this.width / 2, y: yMin };
+    let bestScore = -1;
     for (let i = 0; i < CONFIG.spawn.growCandidates; i += 1) {
       const x = randRange(this.rng, margin, this.width - margin);
-      const y = randRange(this.rng, margin, this.height - margin);
+      const y = randRange(this.rng, yMin, yMax);
       let nearest = Infinity;
       for (const o of this.objects) {
-        if (o.gone) continue;
-        const d = Math.hypot(o.x - x, o.y - y);
-        if (d < nearest) nearest = d;
+        if (!o.gone) nearest = Math.min(nearest, Math.hypot(o.x - x, o.y - y));
       }
-      if (nearest === Infinity) nearest = 1e9;
-      // Prefer empty sky: also avoid the very bottom where the tree stands.
-      const score = nearest - (y > this.height * 0.75 ? 200 : 0);
-      if (!best || score > best.score) best = { x, y, score };
+      if (nearest > bestScore) {
+        best = { x, y };
+        bestScore = nearest;
+      }
     }
-    if (!best) return null;
-    return this.spawn(undefined, best.x, best.y, { grow: true });
+    return best;
+  }
+
+  /** Keep an object's full width on screen. */
+  private keepOnScreen(o: GameObject): void {
+    const m = o.r * CONFIG.object.edgeMarginFrac * o.growScale;
+    o.x = Math.min(this.width - m, Math.max(m, o.x));
   }
 
   private pushApart(dt: number): void {
@@ -389,6 +411,17 @@ export class Game {
       }
     }
 
+    // Kicks and the screen edge come before the correction, not after it, or
+    // they undo it: at the edge, pairs were pushed apart and clamped back.
+    const damp = Math.pow(CONFIG.object.pushDamping, dt * 60);
+    for (const o of objs) {
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.vx *= damp;
+      o.vy *= damp;
+      this.keepOnScreen(o);
+    }
+
     // Positional correction, relaxed over several passes: correcting one pair
     // can shove an object into a neighbour that was already processed, so a
     // single sweep leaves chains (A–B–C) overlapping. Passes repeat until no
@@ -418,18 +451,11 @@ export class Game {
           a.y -= ny * correct;
           b.x += nx * correct;
           b.y += ny * correct;
+          this.keepOnScreen(a);
+          this.keepOnScreen(b);
         }
       }
       if (!moved) break;
-    }
-
-    const damp = Math.pow(CONFIG.object.pushDamping, dt * 60);
-    for (const o of objs) {
-      if (o.gone) continue;
-      o.x += o.vx * dt;
-      o.y += o.vy * dt;
-      o.vx *= damp;
-      o.vy *= damp;
     }
   }
 
@@ -494,7 +520,9 @@ export class Game {
       const o = this.spawn('present', px, this.sleigh.y + r * 1.1);
       // The tap that dropped them must not pop its own presents a moment
       // later: a short grace keeps the drop alive.
-      if (o) o.poppableAt = this.time + cfg.dropGraceSeconds;
+      if (!o) continue;
+      o.poppableAt = this.time + cfg.dropGraceSeconds;
+      o.riseFactor *= -cfg.dropFallMult;
     }
     this.bus.emit({
       type: 'sleighDropped',
@@ -544,8 +572,9 @@ export class Game {
 
   private hadRealTouch = false;
 
-  /** Swipe: pop everything along the segment between two finger positions. */
-  swipeAlong(x0: number, y0: number, x1: number, y1: number): GameObject[] {
+  /** Swipe: pop everything along the segment between two finger positions.
+   *  Input passes sparkle = false to pace the empty-sky answer. */
+  swipeAlong(x0: number, y0: number, x1: number, y1: number, sparkle = true): GameObject[] {
     this.hasTouched = true;
     this.lastTouchTime = this.time;
     this.hadRealTouch = true;
@@ -566,7 +595,7 @@ export class Game {
       if (Math.hypot(o.x - px, o.y - py) <= tr) hit.push(o);
     }
     for (const o of hit) this.pop(o);
-    if (hit.length === 0) this.bus.emit({ type: 'emptyTap', x: x1, y: y1 });
+    if (hit.length === 0 && sparkle) this.bus.emit({ type: 'emptyTap', x: x1, y: y1 });
     return hit;
   }
 
@@ -591,7 +620,7 @@ export class Game {
   }
 
   canPop(o: GameObject): boolean {
-    return o.poppable && this.time >= o.poppableAt && o.growScale > 0.3;
+    return o.poppable && this.time >= o.poppableAt && bigEnough(o);
   }
 
   /** Queue a pop with a delay. Never pops recursively; gone objects no-op. */
@@ -695,6 +724,11 @@ export class Game {
   get belowMinFor(): number {
     return this.belowMinTime;
   }
+}
+
+/** Grown in far enough to be seen and popped. */
+function bigEnough(o: GameObject): boolean {
+  return o.growScale > 0.3;
 }
 
 // Weighted type choice: common pool 80% (baubles and presents twice as

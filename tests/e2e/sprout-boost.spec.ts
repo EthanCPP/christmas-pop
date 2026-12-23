@@ -24,11 +24,14 @@ test('tapping a flying sprout boosts it three times, then pops it', async ({ pag
     const s = g.spawn('sprout', g.state.width * 0.5, g.state.height * 0.45, {
       ignoreSpecialRules: true,
     });
-    return s!.id;
+    // The first pop lets it loose; the taps below are for the flying one.
+    g.state.tapAt(s!.x, s!.y);
+    return g.state.objects.find((o) => o.data.flying === true)!.id;
   });
+  await page.waitForTimeout(260); // the launching touch cannot also boost it
 
   // One tap right on the sprout, dispatched inside the page so the position
-  // is fresh — the sprout wanders at ~100 px/s between round trips. The tap
+  // is fresh — the sprout zooms at ~300 px/s between round trips. The tap
   // point is the sprout's centre, so it is always the nearest object.
   const tapSprout = (): Promise<{ boosts: number; gone: boolean } | 'gone'> =>
     page.evaluate((sproutId) => {

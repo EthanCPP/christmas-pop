@@ -11,6 +11,7 @@ const BEAK = '#f5a03c';
 
 export const penguinDef: ObjectTypeDef = {
   type: 'penguin',
+  looks: 1,
   weight: 1, // weights only steer the common pool; this is a special
   special: true,
   draw(ctx, obj, pad) {
@@ -53,6 +54,12 @@ export const penguinDef: ObjectTypeDef = {
     ctx.ellipse(cx, cy + r * 0.22, r * 0.48, r * 0.62, 0, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
+    // White face patches, so the dark eyes do not vanish into the dark head.
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + s * r * 0.19, cy - r * 0.34, r * 0.27, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Face and beak on the upper body.
@@ -103,6 +110,7 @@ export const penguinDef: ObjectTypeDef = {
     const objs = ctx.game.objects;
     for (const o of objs) {
       if (o.gone || o.id === obj.id) continue;
+      if (ctx.time - o.born < CONFIG.spawn.contactGraceSeconds) continue;
       const dist = Math.hypot(o.x - obj.x, o.y - obj.y);
       if (dist <= (obj.r + o.r) * cfg.hitRadiusFrac) ctx.game.queuePop(o, 0);
     }

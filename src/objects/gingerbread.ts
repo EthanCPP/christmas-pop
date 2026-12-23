@@ -10,6 +10,7 @@ const BROWN = ['#c98850', '#b8763f', '#d69a63'] as const;
 
 export const gingerbreadDef: ObjectTypeDef = {
   type: 'gingerbread',
+  looks: 3,
   weight: 1,
   special: true,
   draw(ctx, obj, pad) {

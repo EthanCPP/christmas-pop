@@ -9,6 +9,7 @@ const TINTS = ['#ffffff', '#eef5ff', '#f7f2ff'] as const;
 
 export const snowballDef: ObjectTypeDef = {
   type: 'snowball',
+  looks: 3,
   weight: 1,
   draw(ctx, obj, pad) {
     const r = obj.r;

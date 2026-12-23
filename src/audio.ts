@@ -1,7 +1,7 @@
 // All-synthesised Web Audio. The game must work normally if audio fails,
 // so every entry point is wrapped and failures mute the engine.
 import { CONFIG } from './config';
-import type { EventBus } from './events';
+import type { EventBus, GameEvent } from './events';
 
 type WinAudio = Window & {
   webkitAudioContext?: typeof AudioContext;
@@ -17,6 +17,8 @@ export class AudioEngine {
   private broken = false;
   // Wind-down window: quieter master and a lowpass for gentler timbres.
   private soft = false;
+  // Sounds asked for while the phone is still starting audio up.
+  private held: { event: GameEvent; at: number }[] = [];
 
   constructor(bus: EventBus) {
     // iPhone silent switch: ask for playback audio session where supported.
@@ -30,21 +32,45 @@ export class AudioEngine {
     }
     bus.on((e) => {
       if (this.broken) return;
-      if (e.type === 'popped') this.onPopped(e);
-      if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
-      if (e.type === 'partyStarted') this.partyTune();
-      if (e.type === 'spawned' && e.objectType === 'sprout') this.fart();
-      if (e.type === 'sproutBoosted') this.fart();
-      if (e.type === 'snowmanHat') this.pop();
-      if (e.type === 'sleighDropped') {
-        // Presents falling: a cheerful bell ring. A crowded-sky sparkle
-        // drop gets the soft tinkle instead.
-        if (e.presents > 0) this.ring();
-        else this.tinkle(e.x, e.y);
-      }
       if (e.type === 'windDownStarted') this.setSoft(true);
       if (e.type === 'windDownEnded') this.setSoft(false);
+      if (this.ctx && !this.canPlay()) this.hold(e);
+      else this.play(e);
     });
+  }
+
+  private play(e: GameEvent): void {
+    if (e.type === 'popped') this.onPopped(e);
+    if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
+    if (e.type === 'partyStarted') this.partyTune();
+    if (e.type === 'sproutLaunched') this.fart();
+    if (e.type === 'sproutBoosted') this.fart();
+    if (e.type === 'snowmanHat') this.pop();
+    if (e.type === 'sleighDropped') {
+      // Presents falling: a cheerful bell ring. A crowded-sky sparkle
+      // drop gets the soft tinkle instead.
+      if (e.presents > 0) this.ring();
+      else this.tinkle(e.x, e.y);
+    }
+  }
+
+  /** Phones start audio a moment after the first touch. Keep the newest few
+   *  sounds so that first pop is still heard, a beat late. */
+  private hold(event: GameEvent): void {
+    this.held.push({ event, at: Date.now() });
+    if (this.held.length > 12) this.held.shift();
+  }
+
+  private playHeld = (): void => {
+    if (!this.canPlay()) return;
+    const oldest = Date.now() - CONFIG.audio.heldSoundSeconds * 1000;
+    for (const h of this.held.splice(0)) if (h.at >= oldest) this.play(h.event);
+  };
+
+  /** Silence while the app is hidden. The game clock stops then too, so the
+   *  party tune picks up where it left off; unlock() wakes it. */
+  sleep(): void {
+    if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {});
   }
 
   /** Create or resume audio. Call on pointerdown AND touchend. */
@@ -59,6 +85,7 @@ export class AudioEngine {
           return;
         }
         this.ctx = new Ctor();
+        this.ctx.onstatechange = this.playHeld;
         // Quiet master volume, then a limiter.
         const limiter = this.ctx.createDynamicsCompressor();
         limiter.threshold.value = -12;
@@ -85,7 +112,8 @@ export class AudioEngine {
         const data = this.noiseBuffer.getChannelData(0);
         for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // Not just 'suspended': an iPhone says 'interrupted' after a call.
+      if (this.ctx.state !== 'running') this.ctx.resume().then(this.playHeld, () => {});
     } catch {
       this.broken = true;
     }
@@ -114,23 +142,23 @@ export class AudioEngine {
     return !this.broken && this.ctx !== null && this.master !== null && this.ctx.state === 'running';
   }
 
-  /** Register a voice against the cap; returns false if we are full. */
-  private claimVoice(endTime: number): boolean {
-    if (this.voices >= CONFIG.audio.voiceCap) return false;
+  /** Register a voice against the cap; returns false if we are full. Minor
+   *  sounds pass a reserve: voices they must leave free for the pops. */
+  private claimVoice(endTime: number, reserve = 0): boolean {
+    if (this.voices >= CONFIG.audio.voiceCap - reserve) return false;
     this.voices += 1;
     const release = () => {
       this.voices = Math.max(0, this.voices - 1);
     };
-    // Fallback release in case onended never fires.
     const ctx = this.ctx;
     if (ctx) {
-      const ms = Math.max(0, (endTime - ctx.currentTime) * 1000) + 250;
+      const ms = Math.max(0, (endTime - ctx.currentTime) * 1000) + 30;
       setTimeout(release, ms);
     }
     return true;
   }
 
-  private onPopped(e: Extract<import('./events').GameEvent, { type: 'popped' }>): void {
+  private onPopped(e: Extract<GameEvent, { type: 'popped' }>): void {
     this.pop();
     this.note(e.combo);
     // Type-specific layer on top of the shared pop + combo note.
@@ -184,6 +212,7 @@ export class AudioEngine {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(A.fartGain, t + 0.05);
+      g.gain.setValueAtTime(A.fartGain, t + dur - A.fartFadeSeconds);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
       osc.connect(lp);
@@ -473,9 +502,18 @@ export class AudioEngine {
         const end = t + stepSec * 0.85;
         if (this.claimVoice(end)) {
           const osc = ctx.createOscillator();
-          osc.type = 'sine';
+          osc.type = 'triangle';
           osc.frequency.value = bass;
           const g = ctx.createGain();
+          const h = ctx.createOscillator();
+          h.type = 'sine';
+          h.frequency.value = bass * CONFIG.audio.tuneBassHarmonic;
+          const hg = ctx.createGain();
+          hg.gain.value = CONFIG.audio.tuneBassHarmonicGain;
+          h.connect(hg);
+          hg.connect(g);
+          h.start(t);
+          h.stop(end + 0.02);
           g.gain.setValueAtTime(0.0001, t);
           g.gain.exponentialRampToValueAtTime(CONFIG.audio.tuneBassGain, t + 0.02);
           g.gain.exponentialRampToValueAtTime(0.001, end);
@@ -527,7 +565,7 @@ export class AudioEngine {
         osc.connect(g);
         g.connect(this.master);
         const end = start + 0.3;
-        if (this.claimVoice(end)) {
+        if (this.claimVoice(end, CONFIG.audio.popReserve)) {
           osc.start(start);
           osc.stop(end);
         }

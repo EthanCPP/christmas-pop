@@ -84,6 +84,8 @@ export class Renderer {
 
   /** Track frame times for the adaptive particle rule. */
   noteFrame(dtMs: number): void {
+    // Back from another app: that gap says nothing about this phone's speed.
+    if (dtMs > CONFIG.render.pauseMs) return;
     // Scene crossfade runs on real frame time, like the rest of the visuals.
     if (this.fadeT < 1) {
       this.fadeT = Math.min(1, this.fadeT + dtMs / 1000 / CONFIG.render.sceneFadeSeconds);
@@ -118,15 +120,20 @@ export class Renderer {
     // Types whose drawing changes without the variant changing (the
     // snowman's missing hat) add a state string to the cache key.
     const state = def.spriteSuffix ? def.spriteSuffix(obj) : '';
-    const key = `${obj.type}:${obj.variant}:${Math.round(obj.r)}${state ? `:${state}` : ''}`;
+    // Variants that draw the same share one sprite: at 2x they are big.
+    const look = def.looks ? obj.variant % def.looks : obj.variant;
+    const key = `${obj.type}:${look}:${Math.round(obj.r)}${state ? `:${state}` : ''}`;
     let sprite = this.sprites.get(key);
     if (sprite) return sprite;
     const pad = Math.ceil(obj.r * 1.45);
     const c = document.createElement('canvas');
-    c.width = pad * 2;
-    c.height = pad * 2;
+    c.width = Math.round(pad * 2 * this.dpr);
+    c.height = c.width;
     const sctx = c.getContext('2d');
-    if (sctx) def.draw(sctx, obj, pad);
+    if (sctx) {
+      sctx.scale(this.dpr, this.dpr);
+      def.draw(sctx, obj, pad);
+    }
     this.sprites.set(key, c);
     return c;
   }
@@ -141,12 +148,12 @@ export class Renderer {
     ctx.translate(this.fx.shakeX, this.fx.shakeY);
 
     // Background (cached per resize).
-    if (!this.bgCache) this.bgCache = paintBackground(w, h, this.scene, this.game.seed);
+    if (!this.bgCache) this.bgCache = paintBackground(w, h, this.scene, this.game.seed, this.dpr);
     ctx.drawImage(this.bgCache, 0, 0, w, h);
     // Crossfade: the outgoing scene fades out on top of the new one.
     if (this.prevCache && this.fadeT < 1) {
       ctx.save();
-      ctx.globalAlpha = this.fadeT;
+      ctx.globalAlpha = 1 - this.fadeT;
       ctx.drawImage(this.prevCache, 0, 0, w, h);
       ctx.restore();
     }
@@ -169,7 +176,7 @@ export class Renderer {
     for (const o of this.game.objects) {
       if (o.gone) continue;
       const sprite = this.spriteFor(o);
-      const pad = sprite.width / 2;
+      const pad = sprite.width / 2 / this.dpr;
       const wob = Math.sin(
         (this.game.time / CONFIG.object.wobblePeriod) * Math.PI * 2 + o.wobblePhase,
       );
@@ -180,7 +187,7 @@ export class Renderer {
       ctx.translate(o.x, o.y);
       ctx.rotate(rot);
       ctx.scale(sx, sy);
-      ctx.drawImage(sprite, -pad, -pad);
+      ctx.drawImage(sprite, -pad, -pad, pad * 2, pad * 2);
       ctx.restore();
     }
 

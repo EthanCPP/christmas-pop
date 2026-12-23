@@ -9,6 +9,7 @@ const WRAPS = ['#ff4d5e', '#3ddc84', '#4dc9ff'] as const;
 
 export const crackerDef: ObjectTypeDef = {
   type: 'cracker',
+  looks: 3,
   weight: 1,
   special: true,
   draw(ctx, obj, pad) {

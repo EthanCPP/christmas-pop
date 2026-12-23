@@ -1,12 +1,16 @@
 // Pointer input. Pop on pointerdown, never on release. Each finger is tracked
-// by pointerId so a resting palm never blocks others. Scrolling, zooming,
+// by pointerId so a resting palm never blocks others. A finger only starts to
+// swipe once it has really moved, so a wobbly tap stays a tap. Scrolling, zooming,
 // text selection and long-press menus are blocked.
 import type { AudioEngine } from './audio';
+import { CONFIG } from './config';
 import type { Game } from './game';
 
 interface TrackedPointer {
   x: number;
   y: number;
+  swiping: boolean;
+  dry: number; // px swiped over empty sky since the last pop or sparkle
 }
 
 export class Input {
@@ -50,7 +54,7 @@ export class Input {
     } catch {
       // Capture is best-effort.
     }
-    this.pointers.set(e.pointerId, { x, y });
+    this.pointers.set(e.pointerId, { x, y, swiping: false, dry: 0 });
     this.game.tapAt(x, y);
   };
 
@@ -59,8 +63,14 @@ export class Input {
     if (!prev) return; // only tracked (pressed) fingers swipe
     e.preventDefault();
     const { x, y } = this.localXY(e);
+    const moved = Math.hypot(x - prev.x, y - prev.y);
+    if (!prev.swiping && moved < CONFIG.touch.swipeSlopPx) return;
+    prev.swiping = true;
+    prev.dry += moved;
+    const sparkle = prev.dry >= CONFIG.touch.swipeSparklePx;
     // Pop everything along the line between the last two positions.
-    this.game.swipeAlong(prev.x, prev.y, x, y);
+    const hit = this.game.swipeAlong(prev.x, prev.y, x, y, sparkle);
+    if (sparkle || hit.length > 0) prev.dry = 0;
     prev.x = x;
     prev.y = y;
   };
@@ -74,7 +84,8 @@ export class Input {
   };
 
   private onVisibility = () => {
-    // Resume after calls, locking or switching apps.
+    // Resume after calls, locking or switching apps; stay silent meanwhile.
     if (document.visibilityState === 'visible') this.audio.unlock();
+    else this.audio.sleep();
   };
 }

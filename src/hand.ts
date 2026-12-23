@@ -1,6 +1,7 @@
 // The animated hint hand. Before the first touch, and after 5s without one,
 // it taps on a real object so he learns by watching.
 import { CONFIG } from './config';
+import { getDef } from './objects/registry';
 import { OUTLINE } from './objects/sticker';
 import { pick, type RNG } from './rng';
 import type { Game } from './game';
@@ -16,6 +17,7 @@ export class HintHand {
   private startY = 0;
   private targetId = -1;
   private alpha = 0;
+  private wait = 0; // pause before the next demonstration
 
   constructor(private game: Game, private rng: RNG) {}
 
@@ -30,6 +32,7 @@ export class HintHand {
         this.alpha = Math.max(0, this.alpha - dt * 4);
         if (this.alpha === 0) this.phase = 'hidden';
       }
+      this.wait = 0;
       return;
     }
 
@@ -48,15 +51,22 @@ export class HintHand {
 
     switch (this.phase) {
       case 'hidden': {
-        this.phase = 'moving';
+        this.wait -= dt;
+        if (this.wait > 0) break;
         this.t = 0;
         this.alpha = 0;
         // Mid-band only: the bauble keeps rising while we approach, and a
         // tap near the top edge would look like the hand pointing at nothing.
         const objs = this.game.objects.filter(
-          (o) => !o.gone && o.y > this.game.height * 0.3 && o.y < this.game.height - 40,
+          (o) =>
+            !o.gone &&
+            !getDef(o.type).special && // the surprises are his to find
+            o.y > this.game.height * 0.3 &&
+            o.y < this.game.height - 40,
         );
-        const target = objs.length > 0 ? pick(this.rng, objs) : this.game.objects[0];
+        if (objs.length === 0) break;
+        const target = pick(this.rng, objs);
+        this.phase = 'moving';
         this.targetId = target.id;
         this.tx = target.x;
         this.ty = target.y;
@@ -68,7 +78,7 @@ export class HintHand {
       case 'moving': {
         this.t += dt;
         this.alpha = Math.min(1, this.alpha + dt * 4);
-        if (this.t >= 0.55) {
+        if (this.t >= CONFIG.hint.moveSeconds) {
           this.phase = 'tapping';
           this.t = 0;
         }
@@ -76,7 +86,7 @@ export class HintHand {
       }
       case 'tapping': {
         this.t += dt;
-        if (this.t >= 0.12) {
+        if (this.t >= CONFIG.hint.tapSeconds) {
           // Tap the real object it points at.
           const obj = this.game.objects.find((o) => o.id === this.targetId);
           if (obj) this.game.hintTap(obj.x, obj.y);
@@ -87,10 +97,11 @@ export class HintHand {
       }
       case 'resting': {
         this.t += dt;
-        this.alpha = Math.max(0, this.alpha - dt * 3);
-        if (this.t >= 0.5) {
+        this.alpha = Math.max(0, 1 - this.t / CONFIG.hint.restSeconds);
+        if (this.t >= CONFIG.hint.restSeconds) {
           this.phase = 'hidden';
           this.alpha = 0;
+          this.wait = CONFIG.hint.pauseSeconds;
         }
         break;
       }
@@ -104,75 +115,91 @@ export class HintHand {
 
   draw(ctx: CanvasRenderingContext2D): void {
     if (this.alpha <= 0.01) return;
-    const k = this.phase === 'moving' ? Math.min(1, this.t / 0.55) : 1;
+    const H = this.gloveH;
+    // Hover a little below the object, lunge up onto it, then draw back, so
+    // the tap itself is the movement he notices.
+    const hover = H * 0.4;
+    let away = hover;
+    let k = 1;
+    if (this.phase === 'moving') {
+      k = Math.min(1, this.t / CONFIG.hint.moveSeconds);
+    } else if (this.phase === 'tapping') {
+      const p = Math.min(1, this.t / CONFIG.hint.tapSeconds);
+      away = hover * (1 - p * p);
+    } else {
+      away = hover * Math.min(1, (this.t / CONFIG.hint.restSeconds) * 2);
+    }
     const ease = k * k * (3 - 2 * k);
-    // A tap dips the fingertip up into the bauble and back.
-    const press =
-      this.phase === 'tapping' ? -Math.sin((this.t / 0.12) * Math.PI) * this.gloveH * 0.05 : 0;
-    const bob = Math.sin(this.game.time * 3) * this.gloveH * 0.015;
-    const x = this.startX + (this.tx - this.startX) * ease;
-    const y = this.startY + (this.ty - this.startY) * ease + press + bob;
+    const x = this.startX + (this.tx + away * 0.35 - this.startX) * ease;
+    const y = this.startY + (this.ty + away - this.startY) * ease;
 
-    const H = this.gloveH; // about as tall as a bauble
-    const fw = H * 0.14; // finger width
-    const ol = H * 0.05; // outline thickness
-    const fingerTop = 0;
-    const fingerBottom = H * 0.52;
-    const shapes = [
-      [-H * 0.17, H * 0.66, H * 0.1, H * 0.15, 0.5], // thumb
-      [0, H * 0.72, H * 0.24, H * 0.22, 0], // fist
+    // A cartoon glove pointing up, fingertip at (0,0). Each part is a
+    // capsule: [x0, y0, x1, y1, width], all in glove heights.
+    const thumb = [-0.02, 0.72, -0.24, 0.5, 0.15] as const;
+    const pointer = [0, 0.08, 0, 0.6, 0.17] as const;
+    const curled = [
+      [0.15, 0.47, 0.15, 0.62, 0.16],
+      [0.29, 0.49, 0.29, 0.64, 0.155],
+      [0.42, 0.54, 0.42, 0.66, 0.14],
     ] as const;
-    const cuff = [-H * 0.18, H * 0.92, H * 0.36, H * 0.16, H * 0.06] as const;
+    const palm = [-0.085, 0.52, 0.575, 0.34, 0.14] as const; // x, y, w, h, corner
+    const cuff = [-0.1, 0.84, 0.6, 0.18, 0.06] as const;
+    const ol = H * 0.045; // outline thickness
 
     ctx.save();
     ctx.globalAlpha = this.alpha;
     ctx.translate(x, y);
-    ctx.rotate(Math.sin(this.game.time * 2.2) * 0.04);
+    ctx.rotate(-0.18 + Math.sin(this.game.time * 2.2) * 0.03);
+    ctx.scale(H, H);
     ctx.lineJoin = 'round';
-
-    // Outline pass: every shape stroked first, so the fills below cover the
-    // inner half of each stroke and leave one thick outer contour.
-    ctx.strokeStyle = OUTLINE;
     ctx.lineCap = 'round';
-    ctx.lineWidth = fw + ol * 2;
-    ctx.beginPath();
-    ctx.moveTo(0, fingerTop);
-    ctx.lineTo(0, fingerBottom);
-    ctx.stroke();
-    for (const [ex, ey, rx, ry, rot] of shapes) {
-      ctx.lineWidth = ol * 2;
+    const capsule = (c: readonly [number, number, number, number, number], extra: number): void => {
+      ctx.lineWidth = c[4] + extra;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, rx, ry, rot, 0, Math.PI * 2);
+      ctx.moveTo(c[0], c[1]);
+      ctx.lineTo(c[2], c[3]);
       ctx.stroke();
-    }
-    ctx.lineWidth = ol * 2;
-    ctx.beginPath();
-    ctx.roundRect(...cuff);
-    ctx.stroke();
-
-    // Fill pass: white glove, red cuff.
-    ctx.lineCap = 'round';
-    ctx.lineWidth = fw;
-    ctx.strokeStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(0, fingerTop);
-    ctx.lineTo(0, fingerBottom);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    for (const [ex, ey, rx, ry, rot] of shapes) {
+    };
+    const box = (b: readonly [number, number, number, number, number]): void => {
       ctx.beginPath();
-      ctx.ellipse(ex, ey, rx, ry, rot, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.roundRect(...b);
+    };
+    const edge = (ol * 2) / H;
+
+    // Outline first, then the white glove on top, leaves one thick contour.
+    ctx.strokeStyle = OUTLINE;
+    for (const c of [thumb, pointer, ...curled]) capsule(c, edge);
+    ctx.lineWidth = edge;
+    box(palm);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    capsule(thumb, 0);
+    box(palm);
+    ctx.fill();
+    // Each finger keeps its own thin outline, so they read as fingers.
+    for (const c of [...curled].reverse()) {
+      ctx.strokeStyle = OUTLINE;
+      capsule(c, edge * 0.5);
+      ctx.strokeStyle = '#ffffff';
+      capsule(c, 0);
     }
+    ctx.strokeStyle = OUTLINE;
+    capsule(pointer, edge * 0.5);
+    ctx.strokeStyle = '#ffffff';
+    capsule(pointer, 0);
+    // Red cuff.
+    box(cuff);
+    ctx.lineWidth = edge;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
     ctx.fillStyle = '#e6394a';
-    ctx.beginPath();
-    ctx.roundRect(...cuff);
     ctx.fill();
     ctx.restore();
   }
 
-  /** Glove height: about as tall as one bauble. */
+  /** Glove height: a little taller than one bauble. */
   private get gloveH(): number {
-    return this.game.objectRadius * 2;
+    return this.game.objectRadius * 2.3;
   }
 }

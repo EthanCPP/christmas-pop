@@ -12,6 +12,7 @@ import { mulberry32, randRange, type RNG } from './rng';
 export interface TreeFx {
   sendLight(x0: number, y0: number, x1: number, y1: number, onArrive: () => void): void;
   fireworks(x: number, y: number): void;
+  sparkleBurst(x: number, y: number, count: number): void;
 }
 
 export interface TreeOptions {
@@ -122,6 +123,7 @@ export class Tree {
     this.lit[i] = true;
     this.litCount += 1;
     this.bounceT = CONFIG.tree.treeBounce;
+    this.fx.sparkleBurst(this.bulbs[i].x, this.bulbs[i].y, CONFIG.tree.lightLandSparkles);
     this.bus.emit({ type: 'lightLanded', bulb: i });
     if (this.litCount >= CONFIG.tree.bulbs) this.startParty();
   }
@@ -129,7 +131,7 @@ export class Tree {
   private startParty(): void {
     this.partyActive = true;
     this.partyT = 0;
-    this.fwT = 0;
+    this.fwT = CONFIG.tree.partyFireworkEvery; // the first one goes off at once
     this.bus.emit({ type: 'partyStarted' });
   }
 
@@ -187,7 +189,7 @@ export class Tree {
       sx = 1 - k * 0.6;
     }
     if (this.partyActive) {
-      rot = Math.sin(time * 5.5) * 0.05;
+      rot = Math.sin(time * 5.5) * cfg.danceTilt;
     }
     ctx.translate(cx, baseY);
     ctx.rotate(rot);
