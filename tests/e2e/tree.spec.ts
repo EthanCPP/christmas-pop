@@ -96,6 +96,11 @@ for (const vp of VIEWPORTS) {
     events = await readEvents(page);
     expect(events.filter((e) => e === 'partyEnded').length).toBe(1);
     expect(events).toContain('sceneChanged');
+    // The crossfade landed on the next scene in the rotation (phase 5:
+    // village -> North Pole -> starry purple -> village).
+    expect(
+      await page.evaluate(() => (window as any).__game.renderer.sceneIndex),
+    ).toBe(1);
     expect(errors).toEqual([]);
   });
 }

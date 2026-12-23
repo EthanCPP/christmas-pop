@@ -44,9 +44,9 @@ const tree = new Tree({
 const renderer = new Renderer(canvas, game, fx, hand, tree, reducedMotion);
 new Input(canvas, game, audio);
 
-// When the party ends the bulbs go out and the scene crossfades to the next
-// one (with a single scene today that is a fade back to the same scene;
-// phase 5 adds more). The fade itself is renderer-side.
+// When the party ends the bulbs go out and the world crossfades to the next
+// scene in the three-scene rotation (village, North Pole, starry purple).
+// The fade itself — background and tree colour together — is renderer-side.
 bus.on((e) => {
   if (e.type === 'partyEnded') {
     renderer.crossfadeToNext();

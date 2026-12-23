@@ -2,7 +2,7 @@
 // with cached sprites and a cached background, capped DPR, and an adaptive
 // particle rule.
 import { CONFIG } from './config';
-import { paintBackground, SCENES, Snowfall, type Scene } from './background';
+import { lerpHex, paintBackground, SCENES, Snowfall, type Scene } from './background';
 import type { Fx } from './fx';
 import type { Game } from './game';
 import type { HintHand } from './hand';
@@ -14,6 +14,7 @@ export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private bgCache: HTMLCanvasElement | null = null;
   private prevCache: HTMLCanvasElement | null = null;
+  private prevScene: Scene | null = null;
   private fadeT = 1;
   private sprites = new Map<string, HTMLCanvasElement>();
   private scene: Scene = SCENES[0];
@@ -53,11 +54,12 @@ export class Renderer {
     return this.fadeT < 1;
   }
 
-  /** Crossfade to the next scene. With a single scene it wraps and fades
-   *  back to the same one, which is what phase 3 asks for. */
+  /** Crossfade to the next scene in the rotation, wrapping around. The
+   *  outgoing scene (background and tree colour) fades out on top. */
   crossfadeToNext(): void {
     const next = (this.sceneIndex + 1) % SCENES.length;
     this.prevCache = this.bgCache;
+    this.prevScene = this.scene;
     this.setScene(next);
     this.fadeT = 0;
   }
@@ -84,7 +86,10 @@ export class Renderer {
     // Scene crossfade runs on real frame time, like the rest of the visuals.
     if (this.fadeT < 1) {
       this.fadeT = Math.min(1, this.fadeT + dtMs / 1000 / CONFIG.render.sceneFadeSeconds);
-      if (this.fadeT >= 1) this.prevCache = null;
+      if (this.fadeT >= 1) {
+        this.prevCache = null;
+        this.prevScene = null;
+      }
     }
     this.emaFrameMs = this.emaFrameMs * 0.9 + dtMs * 0.1;
     if (this.emaFrameMs > CONFIG.render.slowFrameMs) {
@@ -144,8 +149,13 @@ export class Renderer {
     // Gentle falling snow (never under prefers-reduced-motion).
     if (this.scene.hasSnow && !this.reducedMotion()) this.snow.draw(ctx);
 
-    // The tree stands behind the objects, on the hill.
-    this.tree.draw(ctx, this.scene.treeColor, this.game.time);
+    // The tree stands behind the objects, on the hill. During a crossfade
+    // its colour blends from the outgoing scene's to the incoming one.
+    const treeColor =
+      this.prevScene && this.fadeT < 1
+        ? lerpHex(this.prevScene.treeColor, this.scene.treeColor, this.fadeT)
+        : this.scene.treeColor;
+    this.tree.draw(ctx, treeColor, this.game.time);
 
     // Objects.
     for (const o of this.game.objects) {

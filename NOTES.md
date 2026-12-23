@@ -215,6 +215,34 @@ doesn't, the last passing tag, and what to check by hand.
   together) and `screenshots/phase4-sprout-float.png` (a lone sprout
   mid-wander with green puffs), both checked by eye.
 
+## Phase 5 — the three scenes
+
+- **Three scenes in rotation.** `SCENES` in `background.ts` now holds
+  `snowy-night` (the phase 1–3 look plus a little village), `north-pole`
+  (northern lights over an ice field, pink tree) and `starry-purple`
+  (dense stars, lavender clouds, blue tree standing on a cloud bank).
+  Each scene is one `drawStatic` into the cached background, so all art
+  is drawn once per resize — the aurora is static paint, never animated,
+  which also keeps it clear of the flash-safety rule.
+- **Village.** Four muted houses with snow-capped roofs and warm windows
+  stand toward the screen edges: in portrait the centred tree stays the
+  star and the houses peek out at the sides; in landscape all four show.
+- **Tree colour crossfades with the scene.** `Renderer.crossfadeToNext`
+  now remembers the outgoing scene, and `draw()` blends the tree colour
+  with `lerpHex(prev, next, fadeT)` over the 1.2s fade instead of snapping
+  to the new colour at the midpoint. Unit tests pin the blend (endpoints,
+  midpoint, clamping, and that every scene colour survives `darken`).
+- **Snow per scene.** `hasSnow` is true for the village and the North
+  Pole, false for the starry sky; `prefers-reduced-motion` still disables
+  it everywhere (the existing renderer rule, unchanged).
+- **Rotation test.** `scenes.spec.ts` runs three full parties at each of
+  the three viewports and asserts the `sceneChanged` sequence is exactly
+  `[1, 2, 0]` and the renderer index wraps to 0. The phase 3 tree test
+  was extended (not weakened) with one extra assertion: after its party
+  the scene index is 1.
+- **Screenshots.** `phase5-<scene>-portrait.png` and
+  `phase5-<scene>-landscape.png` for all three scenes, checked by eye.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -228,3 +256,5 @@ doesn't, the last passing tag, and what to check by hand.
   behaviour — see the phase 4 section.)
 - Phase 4: complete. Typecheck clean, 50 unit tests, 24 e2e tests,
   production build OK (57.1 kB JS). Tagged `phase-4-specials`.
+- Phase 5: complete. Typecheck clean, 55 unit tests, 28 e2e tests,
+  production build OK (60.3 kB JS). Tagged `phase-5-scenes`.
