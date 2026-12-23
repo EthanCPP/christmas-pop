@@ -55,6 +55,13 @@ export type SnowmanHatEvent = {
   y: number;
 };
 
+export type SleighDroppedEvent = {
+  type: 'sleighDropped';
+  x: number;
+  y: number;
+  presents: number; // 0 when the sky was too crowded (sparkles instead)
+};
+
 export type GameEvent =
   | PoppedEvent
   | EmptyTapEvent
@@ -64,7 +71,8 @@ export type GameEvent =
   | SceneChangedEvent
   | SpawnedEvent
   | SproutBoostedEvent
-  | SnowmanHatEvent;
+  | SnowmanHatEvent
+  | SleighDroppedEvent;
 
 export type Listener = (event: GameEvent) => void;
 

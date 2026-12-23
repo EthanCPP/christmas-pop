@@ -7,6 +7,7 @@ import type { Fx } from './fx';
 import type { Game } from './game';
 import type { HintHand } from './hand';
 import { getDef } from './objects/registry';
+import { face, stickerPath, OUTLINE } from './objects/sticker';
 import type { Tree } from './tree';
 import type { GameObject } from './types';
 
@@ -180,6 +181,9 @@ export class Renderer {
       ctx.restore();
     }
 
+    // Santa's sleigh flies above everything (decorative crossing).
+    this.drawSleigh(ctx);
+
     // Effects on top.
     this.fx.draw(ctx);
 
@@ -187,5 +191,144 @@ export class Renderer {
     this.hand.draw(ctx);
 
     ctx.restore();
+  }
+
+  // --- Sleigh (decorative crossing) -----------------------------------------
+
+  private drawSleigh(ctx: CanvasRenderingContext2D): void {
+    const s = this.game.sleigh;
+    if (!s.active) return;
+    const r = this.game.objectRadius;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.scale(s.dir, 1);
+
+    // Harness line from the sled to the lead reindeer (behind the bodies).
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = Math.max(1.5, r * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(-0.05 * r, -0.1 * r);
+    ctx.lineTo(1.3 * r, 0.05 * r);
+    ctx.stroke();
+
+    // Two reindeer: the far one smaller and lower, drawn first.
+    this.drawReindeer(ctx, r, 0.6 * r, 0.12 * r, 0.8);
+    this.drawReindeer(ctx, r, 1.35 * r, -0.12 * r, 0.95);
+
+    // Sleigh hull: a red scoop.
+    stickerPath(
+      ctx,
+      () => {
+        ctx.moveTo(-1.3 * r, -0.45 * r);
+        ctx.quadraticCurveTo(-1.38 * r, 0.08 * r, -1.0 * r, 0.18 * r);
+        ctx.lineTo(-0.45 * r, 0.18 * r);
+        ctx.quadraticCurveTo(-0.08 * r, 0.14 * r, -0.02 * r, -0.52 * r);
+        ctx.quadraticCurveTo(-0.55 * r, -0.22 * r, -1.3 * r, -0.45 * r);
+      },
+      '#d84335',
+      r * 0.9,
+    );
+
+    // Gold runner with an upturned front.
+    ctx.beginPath();
+    ctx.moveTo(-1.42 * r, 0.42 * r);
+    ctx.lineTo(-0.3 * r, 0.42 * r);
+    ctx.quadraticCurveTo(-0.05 * r, 0.42 * r, 0.0 * r, 0.2 * r);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = Math.max(2, r * 0.09);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // The sack of presents.
+    stickerPath(
+      ctx,
+      () => {
+        ctx.ellipse(-0.98 * r, -0.52 * r, 0.3 * r, 0.26 * r, -0.2, 0, Math.PI * 2);
+      },
+      '#6a4c93',
+      r * 0.9,
+    );
+
+    // Santa: head, face, hat with trim and pom-pom.
+    const hx = -0.42 * r;
+    const hy = -0.62 * r;
+    stickerPath(
+      ctx,
+      () => {
+        ctx.arc(hx, hy, 0.2 * r, 0, Math.PI * 2);
+      },
+      '#ffd9b3',
+      r * 0.9,
+    );
+    face(ctx, hx, hy, 0.2 * r);
+    stickerPath(
+      ctx,
+      () => {
+        ctx.moveTo(hx - 0.22 * r, hy - 0.1 * r);
+        ctx.quadraticCurveTo(hx - 0.02 * r, hy - 0.58 * r, hx + 0.32 * r, hy - 0.36 * r);
+        ctx.quadraticCurveTo(hx + 0.1 * r, hy - 0.24 * r, hx + 0.2 * r, hy - 0.1 * r);
+      },
+      '#d84335',
+      r * 0.9,
+    );
+    ctx.beginPath();
+    ctx.ellipse(hx, hy - 0.12 * r, 0.24 * r, 0.07 * r, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(hx + 0.34 * r, hy - 0.38 * r, 0.08 * r, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private drawReindeer(
+    ctx: CanvasRenderingContext2D,
+    r: number,
+    x: number,
+    y: number,
+    k: number,
+  ): void {
+    // Body.
+    stickerPath(
+      ctx,
+      () => {
+        ctx.ellipse(x, y, 0.36 * r * k, 0.24 * r * k, 0, 0, Math.PI * 2);
+      },
+      '#9a6a45',
+      r * k,
+    );
+    // Head.
+    const hx = x + 0.34 * r * k;
+    const hy = y - 0.2 * r * k;
+    stickerPath(
+      ctx,
+      () => {
+        ctx.arc(hx, hy, 0.17 * r * k, 0, Math.PI * 2);
+      },
+      '#9a6a45',
+      r * k,
+    );
+    // Antlers.
+    ctx.strokeStyle = '#5d3a22';
+    ctx.lineWidth = Math.max(1.5, r * 0.05 * k);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx - 0.05 * r * k, hy - 0.14 * r * k);
+    ctx.lineTo(hx - 0.12 * r * k, hy - 0.34 * r * k);
+    ctx.moveTo(hx + 0.06 * r * k, hy - 0.15 * r * k);
+    ctx.lineTo(hx + 0.14 * r * k, hy - 0.32 * r * k);
+    ctx.stroke();
+    // Eye.
+    ctx.beginPath();
+    ctx.arc(hx + 0.05 * r * k, hy - 0.03 * r * k, Math.max(1, 0.035 * r * k), 0, Math.PI * 2);
+    ctx.fillStyle = OUTLINE;
+    ctx.fill();
+    // Red nose.
+    ctx.beginPath();
+    ctx.arc(hx + 0.16 * r * k, hy + 0.03 * r * k, 0.06 * r * k, 0, Math.PI * 2);
+    ctx.fillStyle = '#e5533d';
+    ctx.fill();
   }
 }

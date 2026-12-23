@@ -21,6 +21,8 @@ export interface TestGame {
     belowMinFor: number;
     objects: ObjState[];
     tapAt(x: number, y: number): ObjState | null;
+    sleighIn: number;
+    sleigh: { active: boolean; x: number; y: number; dir: number };
   };
   fx: { particleCount: number };
   hand: { active: boolean };

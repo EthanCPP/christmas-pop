@@ -33,6 +33,12 @@ export class AudioEngine {
       if (e.type === 'spawned' && e.objectType === 'sprout') this.fart();
       if (e.type === 'sproutBoosted') this.fart();
       if (e.type === 'snowmanHat') this.pop();
+      if (e.type === 'sleighDropped') {
+        // Presents falling: a cheerful bell ring. A crowded-sky sparkle
+        // drop gets the soft tinkle instead.
+        if (e.presents > 0) this.ring();
+        else this.tinkle(e.x, e.y);
+      }
     });
   }
 

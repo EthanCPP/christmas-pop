@@ -43,6 +43,12 @@ export class Game {
   hasTouched = false;
   lastTouchTime = -Infinity;
 
+  // Santa's sleigh: a decorative crossing along the top of the screen. It is
+  // never in the object list. Public (with its timer) so tests can force the
+  // next crossing.
+  sleigh = { active: false, x: 0, y: 0, dir: 1 };
+  sleighIn = 0;
+
   // Spawn timers.
   private replaceTimer = 0;
   private growTimer = 0;
@@ -50,6 +56,9 @@ export class Game {
   belowMinTime = 0;
 
   private fx: FxApi | null;
+  // The sleigh draws from its own RNG stream so its timer and direction never
+  // shift the seeded spawn/wander streams the rest of the game depends on.
+  private sleighRng: RNG;
 
   constructor(opts: GameOptions) {
     this.width = opts.width;
@@ -61,6 +70,12 @@ export class Game {
     this.bus.on((e) => {
       if (e.type === 'partyStarted') this.spawnPartyBurst();
     });
+    this.sleighRng = mulberry32((this.seed ^ 0x5deece66d) >>> 0);
+    this.sleighIn = randRange(
+      this.sleighRng,
+      CONFIG.sleigh.minGapSeconds,
+      CONFIG.sleigh.maxGapSeconds,
+    );
     if (opts.fill !== false) this.fillScreen();
   }
 
@@ -228,6 +243,9 @@ export class Game {
       if (count < this.targetCount) this.spawn();
     }
 
+    // The decorative sleigh crossing.
+    this.stepSleigh(dt);
+
     // Rise, sway, push apart, grow in.
     const riseSpeed = (this.height / CONFIG.object.riseSeconds);
     const swayOmega = (Math.PI * 2) / CONFIG.object.swayPeriod;
@@ -383,12 +401,87 @@ export class Game {
     }
   }
 
+  // --- Sleigh (decorative crossing) -----------------------------------------
+
+  private stepSleigh(dt: number): void {
+    const cfg = CONFIG.sleigh;
+    const halfW = this.objectRadius * cfg.halfWidthFrac;
+    if (this.sleigh.active) {
+      this.sleigh.y = this.height * cfg.yFrac;
+      this.sleigh.x += this.sleigh.dir * ((this.width + halfW * 2) / cfg.crossSeconds) * dt;
+      const exited =
+        this.sleigh.dir > 0
+          ? this.sleigh.x > this.width + halfW
+          : this.sleigh.x < -halfW;
+      if (exited) {
+        this.sleigh.active = false;
+        this.sleighIn = randRange(this.sleighRng, cfg.minGapSeconds, cfg.maxGapSeconds);
+      }
+    } else {
+      this.sleighIn -= dt;
+      if (this.sleighIn <= 0) {
+        this.sleigh.active = true;
+        this.sleigh.dir = this.sleighRng() < 0.5 ? -1 : 1;
+        this.sleigh.y = this.height * cfg.yFrac;
+        this.sleigh.x = this.sleigh.dir > 0 ? -halfW : this.width + halfW;
+      }
+    }
+  }
+
+  private sleighHits(x: number, y: number): boolean {
+    if (!this.sleigh.active) return false;
+    const r = this.objectRadius;
+    // Generous, but not so generous it swallows taps meant for nearby objects.
+    const grace = this.touchRadius * 0.5;
+    return (
+      Math.abs(x - this.sleigh.x) <= r * CONFIG.sleigh.halfWidthFrac + grace &&
+      Math.abs(y - this.sleigh.y) <= r * CONFIG.sleigh.halfHeightFrac + grace
+    );
+  }
+
+  /** A tap on the sleigh drops presents. A crowded sky gets sparkles
+   *  instead — a drop must never push the object count up without bound. */
+  private dropPresents(): void {
+    const cfg = CONFIG.sleigh;
+    const r = this.objectRadius;
+    const halfW = r * cfg.halfWidthFrac;
+    const alive = this.objects.filter((o) => !o.gone).length;
+    if (alive >= cfg.crowdCap) {
+      this.fx?.sparkleBurst(this.sleigh.x, this.sleigh.y + r * 0.5, 6);
+      this.bus.emit({
+        type: 'sleighDropped',
+        x: this.sleigh.x,
+        y: this.sleigh.y,
+        presents: 0,
+      });
+      return;
+    }
+    for (let i = 0; i < cfg.presents; i += 1) {
+      const t = i / Math.max(1, cfg.presents - 1);
+      const px = this.sleigh.x + (t - 0.5) * halfW * 2 * cfg.dropSpreadFrac;
+      const o = this.spawn('present', px, this.sleigh.y + r * 1.1);
+      // The tap that dropped them must not pop its own presents a moment
+      // later: a short grace keeps the drop alive.
+      if (o) o.poppableAt = this.time + cfg.dropGraceSeconds;
+    }
+    this.bus.emit({
+      type: 'sleighDropped',
+      x: this.sleigh.x,
+      y: this.sleigh.y,
+      presents: cfg.presents,
+    });
+  }
+
   // --- Popping -------------------------------------------------------------
 
   /** Pop on tap: closest object within touch radius, else empty sky. */
   tapAt(x: number, y: number): GameObject | null {
     this.hasTouched = true;
     this.lastTouchTime = this.time;
+    // The sleigh is decorative: a tap on it drops presents and then keeps
+    // going — the crossing never blocks the objects underneath.
+    const sleighDrop = this.sleighHits(x, y);
+    if (sleighDrop) this.dropPresents();
     const tr = this.touchRadius;
     let best: GameObject | null = null;
     let bestD = Infinity;
@@ -412,7 +505,8 @@ export class Game {
       return best;
     }
     this.hadRealTouch = true;
-    this.bus.emit({ type: 'emptyTap', x, y });
+    // A sleigh drop already made the tap fun; no empty-sky tinkle on top.
+    if (!sleighDrop) this.bus.emit({ type: 'emptyTap', x, y });
     return null;
   }
 

@@ -223,6 +223,22 @@ export const CONFIG = {
     sprayEvery: 0.12, // seconds between sparkle sprays behind it
     hitRadiusFrac: 1.0, // contact = (rA + rB) * this fraction
   },
+  // Sleigh: decorative crossing along the top of the screen every 30–45s.
+  // A tap on it drops presents; taps also pass through to the objects below,
+  // so the crossing never blocks a touch. It is never in the object list
+  // and never counts toward the minimum.
+  sleigh: {
+    minGapSeconds: 30, // quiet time between crossings...
+    maxGapSeconds: 45, // ...stays inside this window
+    yFrac: 0.13, // flight height, fraction of screen height
+    crossSeconds: 6, // seconds to cross the width, entries and exits included
+    halfWidthFrac: 1.6, // drawing and hitbox half-width, × object radius
+    halfHeightFrac: 0.55, // hitbox half-height, × object radius
+    presents: 3, // presents one tap drops
+    dropSpreadFrac: 0.55, // the three spread this × half-width apart
+    dropGraceSeconds: 0.15, // the tap that drops must not pop its own presents
+    crowdCap: 28, // at or above this many objects, drops become sparkles only
+  },
   special: {
     chance: 0.2, // fraction of spawns that are special
     maxOnScreen: 2,

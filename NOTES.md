@@ -404,6 +404,39 @@ is fine; covering both in one is acceptable — note it here").
   Screenshots: `phase8-snowman.png`, `phase8-snowman-hat-off.png`,
   `phase8-snowball-burst.png`, `phase8-penguin.png`.
 
+## Phase 9 — Santa's sleigh crossing
+
+- **Design.** Every 30–45 s a decorative sleigh crosses the top of the
+  screen (`CONFIG.sleigh.yFrac` of the way down, ~6 s per crossing, random
+  direction). It lives entirely in `Game.sleigh` — never in `game.objects`,
+  never counted toward `minVisible`, drawn above the objects and below the
+  particles. `tapAt` hit-tests the sleigh *first* and, on a hit, drops three
+  poppable presents under the hull — then continues to normal object
+  selection, so the crossing can never block a touch: a bait object under
+  the sleigh pops on the same tap. The dropped presents get a
+  `dropGraceSeconds` (0.15 s) `poppableAt` so the dropping tap cannot pop
+  its own presents. Crowd guard: if the sky is already at `crowdCap` (28)
+  alive objects the tap gives a sparkle burst and a `presents: 0` event
+  instead of more objects.
+- **Events and audio.** New bus event `sleighDropped { x, y, presents }`;
+  audio plays the pop ring when presents drop and a soft tinkle when the
+  sky is crowded. The empty-tap sound is suppressed on a sleigh tap that
+  dropped something.
+- **RNG note.** The sleigh's gap timer and direction draw from a separate
+  `mulberry32(seed ^ 0x5deece66d)` stream (`Game.sleighRng`). Drawing them
+  from the main stream shifted every seeded spawn/wander trajectory and
+  broke two older tests (the overlap-bound and sprout-float tests); the
+  separate stream restores the original streams with no test changes.
+- **Tests.** `phase9.test.ts` (3): the crossing arrives inside 30–45 s,
+  lasts ~`crossSeconds`, and the next gap is inside 30–45 s (and the
+  sleigh never appears in `objects`); a tap on the sleigh drops exactly
+  three presents that are briefly un-poppable then poppable, pops the bait
+  under the hull on the same tap, and never emits an extra empty tap; a
+  crowded sky gets sparkles and zero presents. `sleigh.spec.ts` (e2e):
+  forces the timer, taps the live sleigh in the browser with a parked
+  bait, asserts three presents and one `presents: 3` event. Screenshots:
+  `phase9-sleigh.png`, `phase9-sleigh-drop.png`.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -425,3 +458,5 @@ is fine; covering both in one is acceptable — note it here").
   production build OK (60.8 kB JS). Tagged `phase-7-extras-sprout`.
 - Phase 8: complete. Typecheck clean, 66 unit tests, 36 e2e tests,
   production build OK (64.3 kB JS). Tagged `phase-8-extras-animals`.
+- Phase 9: complete. Typecheck clean, 69 unit tests, 37 e2e tests,
+  production build OK. Tagged `phase-9-extras-sleigh`.
