@@ -94,6 +94,8 @@ export const CONFIG = {
     slowFrameSeconds: 2,
     fastFrameMs: 12,
     fastFrameSeconds: 4,
+    // Scene crossfade length after a party ends.
+    sceneFadeSeconds: 1.2,
   },
   hint: {
     idleSeconds: 5, // show the animated hand after this long without a touch
@@ -119,6 +121,34 @@ export const CONFIG = {
     snowNoiseFromHz: 2400,
     snowNoiseToHz: 350,
     snowNoiseGain: 0.35,
+    // Party tune: Jingle Bells in 32 equal steps spread over
+    // CONFIG.tree.partySeconds (step length is derived, never stored).
+    // 0 = rest. Melody: E E E - E E E - E G C D E - - -
+    //                   F F F F F E E E E D D E D - G -
+    tuneNotes: [
+      659.25, 659.25, 659.25, 0, 659.25, 659.25, 659.25, 0,
+      659.25, 783.99, 1046.5, 1174.66, 659.25, 0, 0, 0,
+      698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 659.25,
+      659.25, 1174.66, 1174.66, 659.25, 1174.66, 0, 783.99, 0,
+    ],
+    // Bass on every second step: C under the first two phrases, F under the
+    // F F F F F line, C under the run-out, one last G at the end.
+    tuneBass: [
+      130.81, 0, 130.81, 0, 130.81, 0, 130.81, 0,
+      130.81, 0, 130.81, 0, 130.81, 0, 130.81, 0,
+      174.61, 0, 174.61, 0, 174.61, 0, 130.81, 0,
+      130.81, 0, 130.81, 0, 130.81, 0, 98.0, 0,
+    ],
+    tuneNoteSeconds: 0.2,
+    tuneNoteGain: 0.16,
+    tuneBassGain: 0.15,
+    shakerSeconds: 0.045,
+    shakerGain: 0.05,
+    // The tune schedules ahead in short chunks so the voice cap stays
+    // honest: scheduling all 32 steps at once would claim every voice up
+    // front and starve the pop sounds.
+    tuneLookaheadSeconds: 1.2,
+    tuneTickMs: 250,
   },
   present: {
     paperCount: 14, // confetti pieces of "paper" flying off the box
@@ -143,6 +173,14 @@ export const CONFIG = {
     partyObjects: 18,
     partyFireworkEvery: 0.5,
     treeBounce: 0.45, // seconds of bounce when a light lands
+    // Bulb layout: rows from the top of the tree down; the totals must be
+    // CONFIG.tree.bulbs (the layout throws otherwise).
+    bulbRows: [4, 6, 8, 7],
+    // Fireworks appear at random spots inside this fraction-of-screen area.
+    // Two per second at spread-out places, well inside the flash-safety
+    // rule of at most 3 bright flashes per second in one place.
+    fireworkArea: { xMin: 0.1, xMax: 0.9, yMin: 0.08, yMax: 0.45 },
+    starSpinPerSecond: 3.5, // radians per second while the tree dances
   },
   performance: {
     // Adaptive: handled in render via CONFIG.render.slowFrame*.

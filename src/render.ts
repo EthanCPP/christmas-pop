@@ -7,11 +7,14 @@ import type { Fx } from './fx';
 import type { Game } from './game';
 import type { HintHand } from './hand';
 import { getDef } from './objects/registry';
+import type { Tree } from './tree';
 import type { GameObject } from './types';
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private bgCache: HTMLCanvasElement | null = null;
+  private prevCache: HTMLCanvasElement | null = null;
+  private fadeT = 1;
   private sprites = new Map<string, HTMLCanvasElement>();
   private scene: Scene = SCENES[0];
   snow: Snowfall;
@@ -27,6 +30,7 @@ export class Renderer {
     private game: Game,
     private fx: Fx,
     private hand: HintHand,
+    private tree: Tree,
     private reducedMotion: () => boolean,
   ) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -41,6 +45,23 @@ export class Renderer {
     this.bgCache = null;
   }
 
+  get sceneIndex(): number {
+    return SCENES.indexOf(this.scene);
+  }
+
+  get fading(): boolean {
+    return this.fadeT < 1;
+  }
+
+  /** Crossfade to the next scene. With a single scene it wraps and fades
+   *  back to the same one, which is what phase 3 asks for. */
+  crossfadeToNext(): void {
+    const next = (this.sceneIndex + 1) % SCENES.length;
+    this.prevCache = this.bgCache;
+    this.setScene(next);
+    this.fadeT = 0;
+  }
+
   resize(): void {
     const cssW = window.innerWidth;
     const cssH = window.innerHeight;
@@ -52,6 +73,7 @@ export class Renderer {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.game.resize(cssW, cssH);
     this.fx.resize(cssW, cssH);
+    this.tree.resize(cssW, cssH);
     this.snow.resize(cssW, cssH);
     this.bgCache = null; // redraw once per resize
     this.sprites.clear(); // radius may have changed
@@ -59,6 +81,11 @@ export class Renderer {
 
   /** Track frame times for the adaptive particle rule. */
   noteFrame(dtMs: number): void {
+    // Scene crossfade runs on real frame time, like the rest of the visuals.
+    if (this.fadeT < 1) {
+      this.fadeT = Math.min(1, this.fadeT + dtMs / 1000 / CONFIG.render.sceneFadeSeconds);
+      if (this.fadeT >= 1) this.prevCache = null;
+    }
     this.emaFrameMs = this.emaFrameMs * 0.9 + dtMs * 0.1;
     if (this.emaFrameMs > CONFIG.render.slowFrameMs) {
       this.slowTime += dtMs / 1000;
@@ -106,11 +133,19 @@ export class Renderer {
     // Background (cached per resize).
     if (!this.bgCache) this.bgCache = paintBackground(w, h, this.scene, this.game.seed);
     ctx.drawImage(this.bgCache, 0, 0, w, h);
+    // Crossfade: the outgoing scene fades out on top of the new one.
+    if (this.prevCache && this.fadeT < 1) {
+      ctx.save();
+      ctx.globalAlpha = this.fadeT;
+      ctx.drawImage(this.prevCache, 0, 0, w, h);
+      ctx.restore();
+    }
 
     // Gentle falling snow (never under prefers-reduced-motion).
     if (this.scene.hasSnow && !this.reducedMotion()) this.snow.draw(ctx);
 
-    // Tree would be drawn here, behind objects (phase 3).
+    // The tree stands behind the objects, on the hill.
+    this.tree.draw(ctx, this.scene.treeColor, this.game.time);
 
     // Objects.
     for (const o of this.game.objects) {

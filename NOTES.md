@@ -121,6 +121,41 @@ doesn't, the last passing tag, and what to check by hand.
   Also fixed: `popAt(x, y, r, excludeId)` — the fourth argument excludes,
   so passing the object's own id popped nothing.
 
+## Phase 3 — tree, flying lights, party
+
+- **Tree is a coordinator, not rules or drawing.** `src/tree.ts` listens for
+  `popped`, claims a random unlit, unreserved bulb, and asks fx to send a
+  light from the pop to the bulb. The bulb lights when the light lands
+  (`lightLanded`); at 25 it emits `partyStarted`, runs the party for
+  `CONFIG.tree.partySeconds` (8s), then `partyEnded` and the bulbs go out.
+  It imports no drawing or audio engine; fx satisfies a structural `TreeFx`
+  interface (`sendLight`, `fireworks`).
+- **Reserve before send.** `fx.sendLight` calls `onArrive()` synchronously
+  when its in-flight cap (30) is full, so the bulb is added to the reserved
+  set before the call, never after.
+- **Party burst lives in game.ts.** `game.ts` listens for `partyStarted`
+  and spawns up to `CONFIG.tree.partyObjects` (18) growers on a 6-column
+  grid in the top half, so the tree module never touches the rules layer.
+- **Tune scheduling respects the voice cap.** Scheduling all 32 tune steps
+  at once would claim ~70 voices against `voiceCap` 30 and starve pop
+  sounds, so `audio.ts` schedules with a 1.2s lookahead on a 250ms tick.
+  Melody is Jingle Bells' opening phrase in triangle waves with a sine bass
+  and a noise shaker; all frequencies and gains live in `config.ts`.
+- **Scene crossfade.** `Renderer.crossfadeToNext()` caches the previous
+  background, swaps scene and fades over `CONFIG.render.sceneFadeSeconds`
+  (1.2s). `main.ts` wires `partyEnded` → crossfade → `sceneChanged`. With
+  one scene today this is a fade back to the same scene; phase 5 adds more.
+- **Party time is sim time.** `tree.step(dt)` drives the party clock, so a
+  hidden tab (rAF stopped) pauses the party instead of skipping it; unit
+  test "pauses when not stepped" pins this.
+- **Flash safety.** Fireworks fire at `partyFireworkEvery` (0.5s → two per
+  second) at random spots inside `CONFIG.tree.fireworkArea` (upper sky),
+  on top of fx's cap of 4 concurrent bursts — inside the "max 3 bright
+  flashes/sec in one place" rule because the spots spread.
+- **Rotation mid-party.** `renderer.resize()` now also calls
+  `tree.resize()`, which relayouts the 25 bulbs; the party keeps running.
+  E2E rotates every viewport mid-party and asserts no page errors.
+
 ## Phase status
 
 - Phase 1: complete. Typecheck clean, 35 unit tests, 13 e2e tests,
@@ -128,3 +163,5 @@ doesn't, the last passing tag, and what to check by hand.
   `step-1b`.
 - Phase 2: complete. Typecheck clean, 40 unit tests, 15 e2e tests,
   production build OK (41.5 kB JS). Tagged `phase-2-objects`.
+- Phase 3: complete. Typecheck clean, 43 unit tests, 19 e2e tests,
+  production build OK (48.9 kB JS). Tagged `phase-3-tree-party`.

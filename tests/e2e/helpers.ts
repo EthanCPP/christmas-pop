@@ -22,6 +22,12 @@ export interface TestGame {
   };
   fx: { particleCount: number };
   hand: { active: boolean };
+  tree: {
+    partyActive: boolean;
+    litCount: number;
+    partyT: number;
+    bulbPositions: { x: number; y: number }[];
+  };
   seed: number;
   spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean }): ObjState | null;
   step(n?: number): void;

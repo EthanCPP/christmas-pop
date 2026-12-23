@@ -29,6 +29,7 @@ export class AudioEngine {
       if (this.broken) return;
       if (e.type === 'popped') this.onPopped(e);
       if (e.type === 'emptyTap') this.tinkle(e.x, e.y);
+      if (e.type === 'partyStarted') this.partyTune();
     });
   }
 
@@ -227,6 +228,102 @@ export class AudioEngine {
         osc.stop(end);
         h.start(t);
         h.stop(end);
+      }
+    } catch {
+      this.broken = true;
+    }
+  }
+
+  /** Jingle Bells for the party: 32 equal steps spread over the whole
+   *  party, scheduled ahead in short chunks so the voice cap stays honest
+   *  (scheduling all 32 steps at once would claim every voice up front and
+   *  starve the pop sounds). A new party restarts the tune. */
+  private tuneTimer: number | null = null;
+
+  private partyTune(): void {
+    if (!this.canPlay() || !this.ctx || !this.master) return;
+    if (this.tuneTimer !== null) {
+      clearTimeout(this.tuneTimer);
+      this.tuneTimer = null;
+    }
+    const ctx = this.ctx;
+    const stepSec = CONFIG.tree.partySeconds / CONFIG.audio.tuneNotes.length;
+    const t0 = ctx.currentTime + 0.1;
+    let next = 0;
+    const tick = (): void => {
+      this.tuneTimer = null;
+      if (this.broken || !this.ctx || !this.master) return;
+      const now = ctx.currentTime;
+      while (
+        next < CONFIG.audio.tuneNotes.length &&
+        t0 + next * stepSec < now + CONFIG.audio.tuneLookaheadSeconds
+      ) {
+        this.tuneStep(t0 + next * stepSec, next, stepSec);
+        next += 1;
+      }
+      if (next < CONFIG.audio.tuneNotes.length) {
+        this.tuneTimer = window.setTimeout(tick, CONFIG.audio.tuneTickMs);
+      }
+    };
+    tick();
+  }
+
+  /** One 32nd-note of the tune: melody triangle, bass sine, light shaker. */
+  private tuneStep(t: number, i: number, stepSec: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    try {
+      const mel = CONFIG.audio.tuneNotes[i];
+      if (mel > 0) {
+        const end = t + CONFIG.audio.tuneNoteSeconds;
+        if (this.claimVoice(end)) {
+          const osc = ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.value = mel;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(CONFIG.audio.tuneNoteGain, t + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, end);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t);
+          osc.stop(end + 0.02);
+        }
+      }
+      const bass = CONFIG.audio.tuneBass[i];
+      if (bass > 0) {
+        const end = t + stepSec * 0.85;
+        if (this.claimVoice(end)) {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = bass;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(CONFIG.audio.tuneBassGain, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, end);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t);
+          osc.stop(end + 0.02);
+        }
+      }
+      if (this.noiseBuffer) {
+        const end = t + CONFIG.audio.shakerSeconds;
+        if (this.claimVoice(end)) {
+          const src = ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 5200;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(CONFIG.audio.shakerGain, t);
+          g.gain.exponentialRampToValueAtTime(0.001, end);
+          src.connect(hp);
+          hp.connect(g);
+          g.connect(this.master);
+          src.start(t);
+          src.stop(end + 0.02);
+        }
       }
     } catch {
       this.broken = true;

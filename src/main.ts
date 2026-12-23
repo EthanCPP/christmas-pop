@@ -9,6 +9,7 @@ import { HintHand } from './hand';
 import { Input } from './input';
 import { Renderer } from './render';
 import { mulberry32 } from './rng';
+import { Tree } from './tree';
 import type { GameObject } from './types';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
@@ -33,8 +34,25 @@ const fx = new Fx({
 const game = new Game({ width: window.innerWidth, height: window.innerHeight, seed, bus, fx });
 const audio = new AudioEngine(bus);
 const hand = new HintHand(game, mulberry32(seed ^ 0x51ed270b));
-const renderer = new Renderer(canvas, game, fx, hand, reducedMotion);
+const tree = new Tree({
+  bus,
+  fx,
+  rng: mulberry32(seed ^ 0x7f4a7c15),
+  width: window.innerWidth,
+  height: window.innerHeight,
+});
+const renderer = new Renderer(canvas, game, fx, hand, tree, reducedMotion);
 new Input(canvas, game, audio);
+
+// When the party ends the bulbs go out and the scene crossfades to the next
+// one (with a single scene today that is a fade back to the same scene;
+// phase 5 adds more). The fade itself is renderer-side.
+bus.on((e) => {
+  if (e.type === 'partyEnded') {
+    renderer.crossfadeToNext();
+    bus.emit({ type: 'sceneChanged', scene: renderer.sceneIndex });
+  }
+});
 
 // First audio unlock needs a user gesture; also retry on touchend/visibility.
 const unlock = () => audio.unlock();
@@ -63,6 +81,7 @@ function frame(now: number): void {
   while (acc >= STEP && steps < CONFIG.sim.maxCatchUpSteps) {
     game.step(STEP);
     fx.step(STEP);
+    tree.step(STEP);
     if (!reducedMotion()) renderer.snow.step(STEP);
     hand.step(STEP);
     acc -= STEP;
@@ -82,6 +101,8 @@ export interface GameHook {
   fx: Fx;
   audio: AudioEngine;
   hand: HintHand;
+  tree: Tree;
+  renderer: Renderer;
   seed: number;
   version: number;
   spawn(type?: string, x?: number, y?: number, opts?: { grow?: boolean }): GameObject | null;
@@ -101,6 +122,8 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
     fx,
     audio,
     hand,
+    tree,
+    renderer,
     seed,
     version: 1,
     spawn: (type, x, y, opts) => game.spawn(type, x, y, opts),
@@ -108,6 +131,7 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
       for (let i = 0; i < n; i += 1) {
         game.step(STEP);
         fx.step(STEP);
+        tree.step(STEP);
         if (!reducedMotion()) renderer.snow.step(STEP);
         hand.step(STEP);
       }

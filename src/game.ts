@@ -58,7 +58,39 @@ export class Game {
     this.rng = mulberry32(this.seed);
     this.bus = opts.bus ?? new EventBus();
     this.fx = opts.fx ?? null;
+    this.bus.on((e) => {
+      if (e.type === 'partyStarted') this.spawnPartyBurst();
+    });
     if (opts.fill !== false) this.fillScreen();
+  }
+
+  /** The party fills the sky up to partyObjects objects, spread over a grid
+   *  in the top half so they never pile up on the tree. Popping keeps going
+   *  as normal throughout. */
+  private spawnPartyBurst(): void {
+    const alive = this.objects.filter((o) => !o.gone).length;
+    const n = Math.max(0, CONFIG.tree.partyObjects - alive);
+    if (n === 0) return;
+    const r = this.objectRadius;
+    const margin = r * CONFIG.object.edgeMarginFrac;
+    const cols = 6;
+    const rows = Math.ceil(n / cols);
+    for (let i = 0; i < n; i += 1) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x =
+        margin + ((col + 0.5) / cols) * (this.width - 2 * margin) +
+        randRange(this.rng, -r * 0.25, r * 0.25);
+      const y =
+        this.height * 0.1 + ((row + 0.5) / rows) * (this.height * 0.42) +
+        randRange(this.rng, -r * 0.25, r * 0.25);
+      this.spawn(
+        undefined,
+        Math.min(Math.max(x, margin), this.width - margin),
+        Math.min(Math.max(y, r), this.height * 0.58),
+        { grow: true },
+      );
+    }
   }
 
   get objectRadius(): number {
