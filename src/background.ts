@@ -6,6 +6,7 @@ import { randRange, type RNG } from './rng';
 export interface Scene {
   id: string;
   skyTop: string;
+  skyMid: string;
   skyBottom: string;
   treeColor: string;
   hasSnow: boolean;
@@ -91,15 +92,19 @@ function drawHills(
 }
 
 // Scene 0: snowy night — the phase 1–3 look. Village details land in phase 5.
+// The sky lightens towards the horizon so the dark outline, cap and loop stay
+// clearly visible against the whole sky.
 const snowyNight: Scene = {
   id: 'snowy-night',
-  skyTop: '#10163a',
-  skyBottom: '#2a3568',
+  skyTop: '#17235a',
+  skyMid: '#3a51a8',
+  skyBottom: '#8f9be0',
   treeColor: '#2e7d4f',
   hasSnow: true,
   drawStatic(ctx, w, h, rng) {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, this.skyTop);
+    grad.addColorStop(0.55, this.skyMid);
     grad.addColorStop(1, this.skyBottom);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);

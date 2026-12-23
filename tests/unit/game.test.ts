@@ -223,6 +223,82 @@ describe('game: physics', () => {
     }
   });
 
+  it('outside the spawn grace, overlap never exceeds 10% of a diameter', () => {
+    const { game } = makeGame(390, 844, 42, false);
+    const a = game.spawn('bauble', 190, 700)!;
+    const b = game.spawn('bauble', 200, 700)!; // heavy overlap, low enough to stay on screen
+    // Step through the grace window and well past it.
+    for (let i = 0; i < 120; i += 1) game.step(1 / 60);
+    const ra = a.r * a.growScale;
+    const rb = b.r * b.growScale;
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    const overlap = ra + rb - dist;
+    const maxOverlap = CONFIG.object.maxOverlapFrac * (ra + rb);
+    expect(overlap).toBeLessThanOrEqual(maxOverlap + 1); // +1px slack for sway
+    // Keep stepping: the bound must hold at every moment, not just at the end.
+    for (let i = 0; i < 240; i += 1) {
+      game.step(1 / 60);
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      expect(ra + rb - d).toBeLessThanOrEqual(maxOverlap + 1);
+    }
+  });
+
+  it('every pair respects the overlap bound in all three viewports', () => {
+    const grace = CONFIG.object.pushGraceSeconds;
+    for (const [w, h] of [[390, 844], [844, 390], [320, 568]] as const) {
+      const { game } = makeGame(w, h);
+      let worst = 0;
+      let worstAt = '';
+      for (let i = 0; i < 600; i += 1) {
+        game.step(1 / 60);
+        const objs = game.objects.filter((o) => !o.gone);
+        for (let a = 0; a < objs.length; a += 1) {
+          for (let b = a + 1; b < objs.length; b += 1) {
+            const A = objs[a];
+            const B = objs[b];
+            if (game.time - A.born < grace || game.time - B.born < grace) continue;
+            const ra = A.r * A.growScale;
+            const rb = B.r * B.growScale;
+            const d = Math.hypot(A.x - B.x, A.y - B.y);
+            // Fraction of a diameter of overlap; the rule allows maxOverlapFrac.
+            const frac = (ra + rb - d) / (ra + rb);
+            if (frac > worst) {
+              worst = frac;
+              worstAt = `step ${i} t=${game.time.toFixed(2)} A(${A.id},${A.x.toFixed(0)},${A.y.toFixed(
+                0,
+              )},g${A.growScale.toFixed(2)},born${A.born.toFixed(2)}) B(${B.id},${B.x.toFixed(
+                0,
+              )},${B.y.toFixed(0)},g${B.growScale.toFixed(2)},born${B.born.toFixed(2)}) d=${d.toFixed(0)}`;
+            }
+          }
+        }
+      }
+      // +0.02 slack: sway re-introduces ~1px of drift between corrections.
+      expect(worst, `viewport ${w}x${h}: ${worstAt}`).toBeLessThanOrEqual(
+        CONFIG.object.maxOverlapFrac + 0.02,
+      );
+    }
+  });
+
+  it('keeps every object full width on screen, including sway, wobble and outline', () => {
+    const { game } = makeGame(320, 568, 42);
+    const edge = CONFIG.object.edgeMarginFrac;
+    for (let i = 0; i < 900; i += 1) {
+      game.step(1 / 60);
+      // Pop something every second to force replacements too.
+      if (i % 60 === 59) {
+        const o = game.objects.find((x) => !x.gone);
+        if (o) game.tapAt(o.x, o.y);
+      }
+      for (const o of game.objects) {
+        if (o.gone) continue;
+        const m = o.r * edge * o.growScale;
+        expect(o.x).toBeGreaterThanOrEqual(m - 0.5);
+        expect(o.x).toBeLessThanOrEqual(320 - m + 0.5);
+      }
+    }
+  });
+
   it('hintTap pops without counting as a user touch', () => {
     const { game } = makeGame();
     const t0 = game.lastTouchTime;
@@ -231,5 +307,28 @@ describe('game: physics', () => {
     expect(o.gone).toBe(true);
     expect(game.lastTouchTime).toBe(t0);
     expect(game.hasTouched).toBe(false);
+  });
+});
+
+describe('game: colour bag', () => {
+  it('draws all six colours before repeating, in shuffled batches', () => {
+    const { game } = makeGame(390, 844, 42, false);
+    const colors: number[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      const o = game.spawn('bauble', 40 + (i % 4) * 90, 120 + Math.floor(i / 4) * 200)!;
+      colors.push(Math.floor(o.variant / 3) % 6);
+    }
+    // Each batch of six holds every colour exactly once.
+    expect(new Set(colors.slice(0, 6)).size).toBe(6);
+    expect(new Set(colors.slice(6, 12)).size).toBe(6);
+    // The batches are shuffled, not the fixed order 0..5.
+    expect(colors.slice(0, 6)).not.toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('a full screen already holds a shuffled spread of colours', () => {
+    const { game } = makeGame(390, 844, 7);
+    const colors = game.objects.map((o) => Math.floor(o.variant / 3) % 6);
+    // With 8+ objects the first six must cover all colours.
+    expect(new Set(colors.slice(0, 6)).size).toBe(6);
   });
 });

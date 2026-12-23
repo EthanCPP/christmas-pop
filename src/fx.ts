@@ -134,8 +134,12 @@ export class Fx implements FxApi {
   private onPopped(e: Extract<GameEvent, { type: 'popped' }>): void {
     const color = e.objectType === 'bauble' ? baubleColor(e.variant) : '#ffd76a';
     this.ring(e.x, e.y, e.radius, color);
-    const n = randInt(this.rng, CONFIG.pop.particlesMin, CONFIG.pop.particlesMax);
-    this.spawnParticles(e.x, e.y, n, color, 'dot');
+    // Baubles get their pieces from the shard burst in onPop; everything
+    // else gets the generic dot spray.
+    if (e.objectType !== 'bauble') {
+      const n = randInt(this.rng, CONFIG.pop.particlesMin, CONFIG.pop.particlesMax);
+      this.spawnParticles(e.x, e.y, n, color, 'dot');
+    }
     this.shake(CONFIG.pop.shakeMaxPx, CONFIG.pop.shakeDuration);
     if (e.combo > CONFIG.pop.comboSparkleAfter) {
       this.sparkleBurst(e.x, e.y, 5);
@@ -184,9 +188,15 @@ export class Fx implements FxApi {
     this.shakeLeft = seconds;
   }
 
-  shardBurst(x: number, y: number, radius: number, variant: number): void {
+  shardBurst(x: number, y: number, _radius: number, variant: number): void {
     const color = baubleColor(variant);
-    this.spawnParticles(x, y, 8, color, 'shard', radius * 0.22);
+    const count = randInt(this.rng, CONFIG.pop.shardCount[0], CONFIG.pop.shardCount[1]);
+    this.spawnParticles(x, y, count, color, 'shard', {
+      size: CONFIG.pop.shardSize,
+      speed: CONFIG.pop.shardSpeed,
+      life: CONFIG.pop.shardLife,
+      colors: [color, '#ffffff', '#ffd76a'], // bauble colour mixed with white and gold
+    });
   }
 
   toyJump(x: number, y: number, radius: number, variant: number): void {
@@ -333,9 +343,17 @@ export class Fx implements FxApi {
     count: number,
     color: string,
     kind: Particle['kind'],
-    size?: number,
+    opts?: {
+      size?: number | readonly [number, number];
+      speed?: readonly [number, number];
+      life?: readonly [number, number];
+      colors?: string[];
+    },
   ): void {
     const n = Math.round(count * this.particleMult);
+    const speed = opts?.speed ?? CONFIG.pop.particleSpeed;
+    const life = opts?.life ?? CONFIG.pop.particleLife;
+    const size = opts?.size;
     for (let i = 0; i < n; i += 1) {
       const active = this.particles.filter((p) => p.active).length;
       if (active >= CONFIG.particleCap) return;
@@ -346,13 +364,15 @@ export class Fx implements FxApi {
       slot.x = x;
       slot.y = y;
       const a = randRange(this.rng, 0, Math.PI * 2);
-      const sp = randRange(this.rng, CONFIG.pop.particleSpeed[0], CONFIG.pop.particleSpeed[1]);
+      const sp = randRange(this.rng, speed[0], speed[1]);
       slot.vx = Math.cos(a) * sp;
       slot.vy = Math.sin(a) * sp;
-      slot.size = size ?? randRange(this.rng, 3, 7);
-      slot.color = color;
-      slot.life = slot.maxLife = randRange(this.rng, CONFIG.pop.particleLife[0], CONFIG.pop.particleLife[1]);
-      slot.gravity = kind !== 'sparkle' && kind !== 'star';
+      slot.size =
+        typeof size === 'number' ? size : randRange(this.rng, size ? size[0] : 3, size ? size[1] : 7);
+      slot.color = opts?.colors ? opts.colors[randInt(this.rng, 0, opts.colors.length - 1)] : color;
+      slot.life = slot.maxLife = randRange(this.rng, life[0], life[1]);
+      // Shards ignore gravity so their travel distance stays predictable.
+      slot.gravity = kind !== 'sparkle' && kind !== 'star' && kind !== 'shard';
       slot.rot = randRange(this.rng, 0, Math.PI * 2);
       slot.vrot = randRange(this.rng, -10, 10);
     }
@@ -465,7 +485,8 @@ export class Fx implements FxApi {
       const rad = r.r0 + (r.r1 - r.r0) * k;
       ctx.beginPath();
       ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
-      ctx.lineWidth = 3 + 3 * (1 - k);
+      // Thickest right as the ring appears, thinning as it expands.
+      ctx.lineWidth = 4 + 9 * (1 - k);
       ctx.strokeStyle = r.color;
       ctx.globalAlpha = 0.8 * (1 - k);
       ctx.stroke();
@@ -516,7 +537,8 @@ export class Fx implements FxApi {
     for (const p of this.particles) {
       if (!p.active) continue;
       const k = p.life / p.maxLife;
-      ctx.globalAlpha = Math.min(1, k * 1.6);
+      // Shards stay fully opaque for the first 60% of their life, then fade.
+      ctx.globalAlpha = p.kind === 'shard' ? (k >= 0.4 ? 1 : k / 0.4) : Math.min(1, k * 1.6);
       ctx.fillStyle = p.color;
       if (p.kind === 'shard') {
         ctx.save();

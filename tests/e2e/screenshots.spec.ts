@@ -1,9 +1,14 @@
 // Phase 1 screenshots: the night scene with the hint hand, every bauble
-// colour and pattern, and a pop burst. Saved to /screenshots.
+// colour and pattern, one pop captured at 0/80/200/400ms, and normal play
+// after 10s in both orientations. Saved to /screenshots.
+import { writeFileSync } from 'node:fs';
 import { test } from '@playwright/test';
 import { dismissHand, gameEval, open, pointer } from './helpers';
 
-test('phase 1 screenshots', async ({ page }) => {
+// variant = colour*3 + pattern; patterns are 0 stripes, 1 dots, 2 star.
+const GRID_VARIANTS = [0, 3, 6, 9, 12, 15, 4, 8, 11];
+
+test('phase 1 scene and variant grid', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
 
@@ -11,22 +16,21 @@ test('phase 1 screenshots', async ({ page }) => {
   await page.waitForTimeout(700);
   await page.screenshot({ path: 'screenshots/phase1-scene-with-hand.png' });
 
-  // Spend the first-touch grant so the hand stays away.
+  // Spend the first-touch grant so the hand stays away, then let its burst
+  // shards expire so the reference frame is clean.
   await dismissHand(page);
+  await page.waitForTimeout(1000);
 
-  // Every colour and pattern in one frame. Sweep the random initial objects
-  // away and lay out a grid in the same evaluate so the live loop cannot
-  // sneak replacements in between.
-  await page.evaluate(() => {
+  // Every colour and pattern in one frame. Empty the array directly (no
+  // stepping, so the replacement timer cannot sneak spawns in) and lay out
+  // the grid in the same evaluate as the spawn.
+  await page.evaluate((variants: number[]) => {
     const g = (window as any).__game;
-    for (const o of g.state.objects) o.y = -500;
-    g.step(2); // off the top, swept away; timers too short for replacements
+    g.state.objects.length = 0;
     const W = g.state.width;
     const H = g.state.height;
     const cols = [W * 0.17, W * 0.5, W * 0.83];
     const rows = [H * 0.28, H * 0.46, H * 0.7];
-    // 6 colours (stripes), then the 3 patterns on one colour.
-    const variants = [0, 1, 2, 3, 4, 5, 0, 6, 12];
     let i = 0;
     for (const y of rows) {
       for (const x of cols) {
@@ -34,24 +38,63 @@ test('phase 1 screenshots', async ({ page }) => {
         if (o) o.variant = variants[i++ % variants.length];
       }
     }
-  });
-  await page.waitForTimeout(150);
+  }, GRID_VARIANTS);
+  await page.waitForTimeout(120);
   await page.screenshot({ path: 'screenshots/phase1-baubles.png' });
+});
 
-  // A pop burst, early (particles flying) and late (ring spreading).
+test('phase 1 pop burst frames at 0, 80, 200 and 400ms', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await dismissHand(page);
+
+  // In-page recorder: after the pop, grab the canvas at each mark. rAF keeps
+  // the frames tied to real rendered frames, not setTimeout guesses.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__shots = [];
+    const marks = [0, 80, 200, 400];
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement | null;
+    if (!canvas) throw new Error('no canvas');
+    w.__startPopRecorder = () => {
+      const t0 = performance.now();
+      let next = 0;
+      const tick = () => {
+        const el = performance.now() - t0;
+        while (next < marks.length && el >= marks[next]) {
+          w.__shots.push({ t: marks[next], data: canvas.toDataURL('image/png') });
+          next += 1;
+        }
+        if (next < marks.length) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+  });
+
   const spot = await gameEval(page, (g) => {
-    const o = g.spawn('bauble', g.state.width * 0.5, g.state.height * 0.88);
+    const o = g.spawn('bauble', g.state.width * 0.5, g.state.height * 0.55);
     return { x: o?.x ?? 0, y: o?.y ?? 0 };
   });
   await pointer(page, 'pointerdown', spot.x, spot.y, 5);
-  await page.waitForTimeout(130);
-  await page.screenshot({ path: 'screenshots/phase1-burst-early.png' });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: 'screenshots/phase1-burst-late.png' });
+  await page.evaluate(() => (window as any).__startPopRecorder());
+  await page.waitForFunction(() => (window as any).__shots.length >= 4, null, { timeout: 5000 });
 
-  // Landscape scene.
+  const shots = await page.evaluate(() => (window as any).__shots as { t: number; data: string }[]);
+  for (const s of shots) {
+    writeFileSync(`screenshots/phase1-pop-${s.t}ms.png`, Buffer.from(s.data.split(',')[1], 'base64'));
+  }
+});
+
+test('phase 1 normal play after 10s in both orientations', async ({ page }) => {
+  // Portrait.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.waitForTimeout(10_000);
+  await page.screenshot({ path: 'screenshots/phase1-play-10s-portrait.png' });
+
+  // Landscape: same seed, fresh page state at the rotated viewport.
   await page.setViewportSize({ width: 844, height: 390 });
   await open(page);
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: 'screenshots/phase1-scene-landscape.png' });
+  await page.waitForTimeout(10_000);
+  await page.screenshot({ path: 'screenshots/phase1-play-10s-landscape.png' });
 });

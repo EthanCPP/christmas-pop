@@ -78,9 +78,25 @@ export class Game {
   private fillScreen(): void {
     const n = this.targetCount;
     const r = this.objectRadius;
+    const m = r * CONFIG.object.edgeMarginFrac;
     for (let i = 0; i < n; i += 1) {
-      this.spawn(pickType(this.rng, this), randRange(this.rng, r, this.width - r), randRange(this.rng, r, this.height - r));
+      this.spawn(pickType(this.rng, this), randRange(this.rng, m, this.width - m), randRange(this.rng, r, this.height - r));
     }
+  }
+
+  // Shuffled colour bag: every one of the six colours appears once per bag,
+  // refilled (and reshuffled) when empty, so runs never repeat colours.
+  private colorBag: number[] = [];
+
+  private nextColor(): number {
+    if (this.colorBag.length === 0) {
+      this.colorBag = [0, 1, 2, 3, 4, 5];
+      for (let i = this.colorBag.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [this.colorBag[i], this.colorBag[j]] = [this.colorBag[j], this.colorBag[i]];
+      }
+    }
+    return this.colorBag.pop()!;
   }
 
   /** Spawn an object. Without a type, the weighted mix picks one. */
@@ -92,7 +108,7 @@ export class Game {
   ): GameObject | null {
     const def = typeof type === 'string' ? getDef(type) : (type ?? pickType(this.rng, this));
     const r = this.objectRadius;
-    const margin = r + 6;
+    const margin = r * CONFIG.object.edgeMarginFrac;
     if (def.special && !this.specialAllowed(def)) return null;
     const px = x ?? randRange(this.rng, margin, this.width - margin);
     const py = y ?? this.height + r; // rise from the bottom by default
@@ -102,7 +118,7 @@ export class Game {
       x: px,
       y: py,
       r,
-      variant: randInt(this.rng, 0, 35),
+      variant: this.nextColor() * 3 + randInt(this.rng, 0, 2),
       born: this.time,
       riseFactor: randRange(this.rng, 1 - CONFIG.object.riseVariation, 1 + CONFIG.object.riseVariation),
       swayPhase: randRange(this.rng, 0, Math.PI * 2),
@@ -141,9 +157,10 @@ export class Game {
     this.width = width;
     this.height = height;
     const r = this.objectRadius;
+    const m = r * CONFIG.object.edgeMarginFrac;
     for (const o of this.objects) {
       o.r = r;
-      o.x = Math.min(Math.max(o.x, r * 0.5), width - r * 0.5);
+      o.x = Math.min(Math.max(o.x, m), width - m);
       if (o.y > height + r * 2) o.y = height + r;
     }
   }
@@ -188,11 +205,16 @@ export class Game {
       }
       // Escaping off the top has no consequence: just remove and replace.
       if (o.y < -o.r * 1.6) o.gone = true;
-      // Keep x inside the screen (softly).
-      if (o.x < o.r * 0.4) o.x = o.r * 0.4;
-      if (o.x > this.width - o.r * 0.4) o.x = this.width - o.r * 0.4;
     }
     this.pushApart(dt);
+    // Keep the full width on screen after push-apart has had its say.
+    const edge = CONFIG.object.edgeMarginFrac;
+    for (const o of this.objects) {
+      if (o.gone) continue;
+      const m = o.r * edge * o.growScale;
+      if (o.x < m) o.x = m;
+      if (o.x > this.width - m) o.x = this.width - m;
+    }
 
     // Process queued chain pops.
     if (this.queuedPops.length > 0) {
@@ -210,7 +232,7 @@ export class Game {
   /** Spawn an on-screen grower at the emptiest of 9 random positions. */
   private spawnGrowing(): GameObject | null {
     const r = this.objectRadius;
-    const margin = r + 6;
+    const margin = r * CONFIG.object.edgeMarginFrac;
     let best: { x: number; y: number; score: number } | null = null;
     for (let i = 0; i < CONFIG.spawn.growCandidates; i += 1) {
       const x = randRange(this.rng, margin, this.width - margin);
@@ -232,12 +254,27 @@ export class Game {
 
   private pushApart(dt: number): void {
     const objs = this.objects;
+    const grace = CONFIG.object.pushGraceSeconds;
+    const minDist = (a: GameObject, b: GameObject): number => {
+      const ra = a.r * a.growScale;
+      const rb = b.r * b.growScale;
+      return (ra + rb) * (1 - CONFIG.object.maxOverlapFrac);
+    };
+    const eligible = (a: GameObject, b: GameObject): boolean =>
+      !a.gone &&
+      !b.gone &&
+      // Freshly spawned objects may overlap while they settle.
+      this.time - a.born >= grace &&
+      this.time - b.born >= grace;
+
+    // Velocity kick: once per overlapping pair per step, so repeated passes
+    // do not multiply the impulse.
     for (let i = 0; i < objs.length; i += 1) {
       for (let j = i + 1; j < objs.length; j += 1) {
         const a = objs[i];
         const b = objs[j];
-        if (a.gone || b.gone) continue;
-        const minD = (a.r + b.r) * 0.92 * Math.max(a.growScale, b.growScale);
+        if (!eligible(a, b)) continue;
+        const minD = minDist(a, b);
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         let d = Math.hypot(dx, dy);
@@ -257,6 +294,41 @@ export class Game {
         b.vy += ny * push;
       }
     }
+
+    // Positional correction, relaxed over several passes: correcting one pair
+    // can shove an object into a neighbour that was already processed, so a
+    // single sweep leaves chains (A–B–C) overlapping. Passes repeat until no
+    // pair needs correction, keeping the 10% overlap bound within one step.
+    for (let pass = 0; pass < CONFIG.object.pushPasses; pass += 1) {
+      let moved = false;
+      for (let i = 0; i < objs.length; i += 1) {
+        for (let j = i + 1; j < objs.length; j += 1) {
+          const a = objs[i];
+          const b = objs[j];
+          if (!eligible(a, b)) continue;
+          const minD = minDist(a, b);
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let d = Math.hypot(dx, dy);
+          if (d >= minD) continue;
+          if (d < 0.001) {
+            dx = this.rng() - 0.5;
+            dy = this.rng() - 0.5;
+            d = Math.hypot(dx, dy) || 1;
+          }
+          moved = true;
+          const correct = ((minD - d) * CONFIG.object.pushCorrect) / 2;
+          const nx = dx / d;
+          const ny = dy / d;
+          a.x -= nx * correct;
+          a.y -= ny * correct;
+          b.x += nx * correct;
+          b.y += ny * correct;
+        }
+      }
+      if (!moved) break;
+    }
+
     const damp = Math.pow(CONFIG.object.pushDamping, dt * 60);
     for (const o of objs) {
       if (o.gone) continue;

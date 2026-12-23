@@ -1,7 +1,7 @@
 // Bauble: six bright colours with stripes, dots or a star.
 // Bursts into shards and sparkles on pop.
 import type { ObjectTypeDef } from '../types';
-import { OUTLINE, darken, face, highlight, outlineWidth, shade, starPath } from './sticker';
+import { OUTLINE, darken, face, highlight, outlineWidth, starPath } from './sticker';
 
 export const BAUBLE_COLORS = [
   '#ff4d5e', // red
@@ -14,12 +14,12 @@ export const BAUBLE_COLORS = [
 
 const PATTERNS = ['stripes', 'dots', 'star'] as const;
 
-// variant encodes colour*3 + pattern.
+// variant encodes colour*3 + pattern (the colour comes from a shuffled bag).
 function colorOf(variant: number): string {
-  return BAUBLE_COLORS[variant % BAUBLE_COLORS.length];
+  return BAUBLE_COLORS[Math.floor(variant / 3) % BAUBLE_COLORS.length];
 }
 function patternOf(variant: number): string {
-  return PATTERNS[Math.floor(variant / BAUBLE_COLORS.length) % PATTERNS.length];
+  return PATTERNS[variant % PATTERNS.length];
 }
 
 export const baubleDef: ObjectTypeDef = {
@@ -82,8 +82,15 @@ export const baubleDef: ObjectTypeDef = {
       ctx.fillStyle = 'rgba(255,255,255,0.65)';
       ctx.fill();
     }
-    // Simple shading along the bottom.
-    shade(ctx, cx, cy, r, darken(color, 0.22));
+    // Crescent shading hugging the lower-right rim. The face sits well
+    // inside r * 0.84, so the crescent never touches eyes, cheeks or mouth.
+    const cres = r * 0.16;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - cres / 2, -0.35, Math.PI / 2 + 0.35);
+    ctx.lineWidth = cres;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = darken(color, 0.15);
+    ctx.stroke();
     ctx.restore();
 
     // Outline on top of everything.
@@ -97,10 +104,9 @@ export const baubleDef: ObjectTypeDef = {
     face(ctx, cx, cy + r * 0.12, r * 0.82);
   },
   onPop(ctx, obj) {
-    // Generic ring/particles come from the 'popped' event; add shards and
-    // sparkles in the bauble's colour.
+    // The ring comes from the 'popped' event; the shards (20-25 pieces in the
+    // bauble's colour, white and gold) are the burst.
     ctx.fx.shardBurst(obj.x, obj.y, obj.r, obj.variant);
-    ctx.fx.sparkleBurst(obj.x, obj.y, 6);
   },
 };
 

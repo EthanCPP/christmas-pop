@@ -43,22 +43,6 @@ export function highlight(
   ctx.restore();
 }
 
-// Simple shading: a darker arc along the bottom.
-export function shade(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  color: string,
-): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.45, r * 0.72, r * 0.4, 0, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.restore();
-}
-
 export function darken(hex: string, amount: number): string {
   const n = parseInt(hex.slice(1), 16);
   const r = Math.max(0, ((n >> 16) & 255) * (1 - amount));

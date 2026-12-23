@@ -24,6 +24,19 @@ export const CONFIG = {
     // Gentle push-apart when overlapping.
     pushStrength: 260, // px/s of separation at full overlap
     pushDamping: 0.86,
+    // Fraction of the overlap deficit closed per relaxation pass.
+    pushCorrect: 0.8,
+    // Overlap resolution relaxes over several passes per step so a chain
+    // (A shoves B into C) settles inside the same step and the 10% bound
+    // holds from the first step after the spawn grace.
+    pushPasses: 6,
+    // Two objects may overlap by at most this fraction of a diameter...
+    maxOverlapFrac: 0.1,
+    // ...except during this long after spawning (grow-ins and bursts).
+    pushGraceSeconds: 0.3,
+    // Keep this fraction of the radius clear of the screen edge so the full
+    // width stays on screen, including sway, wobble and outline.
+    edgeMarginFrac: 1.15,
   },
   touch: {
     radiusMult: 1.3, // touch radius = 1.3x object radius
@@ -47,6 +60,14 @@ export const CONFIG = {
     particleGravity: 900, // px/s^2, after they slow down
     particleDrag: 2.6, // exponential slowdown
     particleLife: [0.55, 0.95],
+    // A bauble burst: 20-25 shards of 8-16px. Shards ignore gravity so each
+    // one's travel is purely drag decay: at the slowest speed and shortest
+    // life that is speed*(1-e^(-drag*life))/drag = ~231px, past 1.5x the
+    // largest bauble diameter (2*74 = 222px).
+    shardCount: [20, 25],
+    shardSize: [8, 16], // px
+    shardSpeed: [760, 1150], // px/s launch speed
+    shardLife: [0.6, 0.9],
     ringDuration: 0.38,
     ringGrow: 2.1, // ring final radius = r * this
     shakeMaxPx: 4,
