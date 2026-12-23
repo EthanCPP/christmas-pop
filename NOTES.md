@@ -615,6 +615,9 @@ and an earlier one disagree, this one is right.
 - **Audio** — sounds made while the phone is still starting audio are held
   briefly. Audio sleeps while the app is hidden, and also wakes from the
   iPhone's `interrupted` state.
+- **Object size** — 12% of the short side, at most 56px; was 15.5% and 74px
+  (Ethan: too big on phones). `touch.radiusMult` went from 1.3 to 1.4 so small fingers keep
+  about the same margin around each object.
 - **Releases** — raise the cache number in `public/sw.js` every time, or
   installed phones keep playing the old version.
 

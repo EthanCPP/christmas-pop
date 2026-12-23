@@ -44,6 +44,7 @@ test('a popped sprout flies off, pops its neighbour and pops itself', async ({ p
   const ids = await gameEval(page, (g) => {
     const s = g.spawn('sprout', g.state.width / 2, g.state.height / 2);
     const b = g.spawn('bauble', g.state.width / 2 + s!.r * 0.5, g.state.height / 2);
+    b!.born -= 1; // in the sky a while: brand new arrivals are left alone
     // He pops it: the tied-up sprout is replaced by the loose, flying one.
     g.state.tapAt(s!.x, s!.y);
     const loose = g.state.objects.find((o) => o.data.flying === true);

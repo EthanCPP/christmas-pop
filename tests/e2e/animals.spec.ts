@@ -117,7 +117,8 @@ test('penguin: slides across and pops what it hits', async ({ page }) => {
   await gameEval(page, (g) => {
     const p = g.state.objects.find((o: any) => o.type === 'penguin');
     const dir = (p?.data.dir as number) ?? 1;
-    g.spawn('bauble', p!.x + dir * p!.r * 2.5, p!.y);
+    const b = g.spawn('bauble', p!.x + dir * p!.r * 2.5, p!.y);
+    b!.born -= 1; // in the sky a while: brand new arrivals are left alone
   });
   await page.waitForTimeout(700);
 

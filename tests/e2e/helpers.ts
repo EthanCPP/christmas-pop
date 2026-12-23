@@ -9,6 +9,7 @@ export interface ObjState {
   y: number;
   r: number;
   gone: boolean;
+  born: number;
   data: Record<string, number | boolean>;
 }
 

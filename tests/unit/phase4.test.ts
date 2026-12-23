@@ -132,6 +132,8 @@ describe('phase 4: the sprout', () => {
     for (const [w, h] of VIEWPORTS) {
       const { events, fx, game } = makeWorld(w, h);
       popN(game, CONFIG.special.minPopsBefore);
+      // No replacements: another special among them could end the flight early.
+      Object.assign(game, { growTimer: -1e9, replaceTimer: -1e9 });
       const tied = game.spawn('sprout', w / 2, h / 2);
       expect(tied).not.toBeNull();
       const r = tied!.r;

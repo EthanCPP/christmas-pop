@@ -60,7 +60,7 @@ test('sleigh: crosses on its timer, taps drop three presents, nothing is blocked
     const s = g.state.sleigh;
     if (!s.active) return { tapped: false, poppedBait: false };
     const before = g.state.totalPops;
-    // The bait sits well inside the 1.3×r touch radius of the tap point.
+    // The bait sits well inside the 1.4×r touch radius of the tap point.
     g.spawn('bauble', s.x, s.y + 40);
     const c = document.getElementById('game') as HTMLCanvasElement;
     for (const t of ['pointerdown', 'pointerup']) {

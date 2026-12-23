@@ -8,9 +8,9 @@ export const CONFIG = {
   },
   object: {
     // Radius as a fraction of the short screen side, clamped to CSS px.
-    radiusFrac: 0.155,
-    radiusMin: 46,
-    radiusMax: 74,
+    radiusFrac: 0.12,
+    radiusMin: 38,
+    radiusMax: 56,
     // Rise: one screen height in ~7.5s, varied by up to 20% per object.
     riseSeconds: 7.5,
     riseVariation: 0.2,
@@ -39,7 +39,7 @@ export const CONFIG = {
     edgeMarginFrac: 1.15,
   },
   touch: {
-    radiusMult: 1.3, // touch radius = 1.3x object radius
+    radiusMult: 1.4, // touch radius = 1.4x object radius
     firstTouchPopsNearest: true,
     // A finger must travel this far before it counts as a swipe. Small hands
     // wobble: without it a plain tap also swiped whatever was underneath.
